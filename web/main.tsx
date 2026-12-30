@@ -6,12 +6,15 @@ import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Definitions } from "../src/core/definitions.ts";
+import type { StoredSession } from "../src/core/types.ts";
+import { AnalyticsPage } from "./Analytics.tsx";
 import { api, type Overview } from "./api.ts";
 import { useKept } from "./kept.ts";
 import { useLive } from "./live.ts";
 import { Logs } from "./Logs.tsx";
 import { Clock, LiveScreen, Start } from "./Record.tsx";
 import { Review, type Open } from "./Review.tsx";
+import { SessionPage } from "./Session.tsx";
 import { Settings } from "./Settings.tsx";
 import { applyStoredTheme } from "./use-theme.ts";
 import "./style.css";
@@ -28,7 +31,7 @@ function useHash() {
 
 function App() {
   const hash = useHash();
-  const page = hash === "#logs" ? "logs" : hash === "#settings" ? "settings" : "record";
+  const page = hash === "#logs" ? "logs" : hash === "#settings" ? "settings" : hash === "#analytics" ? "analytics" : hash.startsWith("#session/") ? "session" : "record";
   const logs = page === "logs";
   const [overview, setOverview] = useState<Overview | null>(null);
   const [places, setPlaces] = useState<string[]>([]);
@@ -75,6 +78,10 @@ function App() {
   }, [overview]);
 
   const shared = { overview: overview!, busy, run };
+  const edit = (stored: StoredSession) => {
+    setEditing({ session: stored.session, stored, questions: [], aliases: [], problems: [], unsaid: [], said: [] });
+    location.hash = "#logs";
+  };
   const saved = async () => {
     await reload();
     location.hash = "#logs";
@@ -84,7 +91,8 @@ function App() {
       <header className="top">
         <nav aria-label="Mode">
           <a href="#record" aria-current={page === "record" ? "page" : undefined}>Record</a>
-          <a href="#logs" aria-current={logs ? "page" : undefined}>Logs</a>
+          <a href="#analytics" aria-current={page === "analytics" ? "page" : undefined}>Analytics</a>
+          <a href="#logs" aria-current={logs || page === "session" ? "page" : undefined}>Logs</a>
         </nav>
         <div>
           {page !== "record" && <Clock recording={recording} />}
@@ -94,10 +102,12 @@ function App() {
       {error && <p className="error banner" role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
       {!overview ? !error && <main><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} reload={reload} />
+        : page === "analytics" ? <AnalyticsPage overview={overview} run={run} />
+        : page === "session" ? <SessionPage key={hash} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} />
         : logs ? (
           editing ? <Review {...shared} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />
             : <Logs {...shared} busy={!!busy} definitionsOf={definitionsOf}
-              onEdit={(stored) => setEditing({ session: stored.session, stored, questions: [], aliases: [], problems: [], unsaid: [], said: [] })} />
+              onEdit={edit} />
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
           : open ? <Review {...shared} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
             : <Start {...shared} recording={recording} setOpen={setOpen} logged={logged} />}

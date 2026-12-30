@@ -1,4 +1,5 @@
 import type { Alias, Dimensions, Log, Measurement, Pack, Session, StoredMeasurement, StoredSession } from "../src/core/types.ts";
+import type { Analytics, Curve, Period } from "../src/core/analytics.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
 
 export interface Overview {
@@ -38,6 +39,8 @@ export const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const api = {
   overview: () => call<Overview>("GET", "/overview"),
   sessions: (limit: number) => call<StoredSession[]>("GET", `/sessions?limit=${limit}`),
+  session: (id: string) => call<{ stored: StoredSession; yaml: string; curves: Curve[] }>("GET", `/sessions/${encodeURIComponent(id)}`),
+  analytics: (period: Period) => call<Analytics>("GET", `/analytics?period=${period}&timeZone=${encodeURIComponent(timeZone)}`),
   interpret: (said: Line[], current?: Session, logId?: string) => call<Draft>("POST", "/interpret", { said, timeZone, current, logId }),
   transcribe: (audio: Blob) => call<{ text: string }>("POST", "/transcribe", audio.type ? audio : new Blob([audio], { type: "audio/webm" })),
   /** Stores the file, and gives a draft with it: a new one, or the current session. */

@@ -118,6 +118,18 @@ tailscale serve --bg 3000
 
 If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 
+### Analytics
+
+**Analytics** shows sessions, time, distance and load lifted for 4 weeks, 13 weeks, a year or everything, next to the same number of days before. Below that are:
+
+- each week or month, by sport
+- one exercise over time, such as estimated one-rep max, pace, total reps or hardest grade
+- pace against average heart rate
+- readings with their 7 day mean
+- sets by body part
+
+Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. Every chart has a table, and its points lead to the session. A session with a watch file also shows its curves, such as heart rate.
+
 ### Exercise packs
 
 A pack defines exercises and scales, such as climbing grades. Under **Settings** you can turn packs on and off for new sessions, make your own, or add one from a link, a file or pasted text. It is validated first, and an added version never changes. Turning a pack off leaves earlier sessions as they are. The AI only knows the packs that are on, so fewer packs also means shorter requests.

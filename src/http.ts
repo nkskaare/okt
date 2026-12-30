@@ -47,6 +47,11 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
 
   app.get("/api/overview", async (c) => c.json(await diary.overview()));
   app.get("/api/sessions", async (c) => c.json(await diary.sessions(limit(100).parse(c.req.query("limit")))));
+  app.get("/api/sessions/:id", async (c) => c.json(await diary.session(c.req.param("id"))));
+  app.get("/api/analytics", async (c) => {
+    const query = z.object({ period: z.enum(["4w", "13w", "1y", "all"]), timeZone }).parse(c.req.query());
+    return c.json(await diary.analytics(query.period, query.timeZone));
+  });
   app.post("/api/interpret", async (c) => {
     const { said, timeZone, current, logId } = Interpret.parse(await c.req.json());
     return c.json(await diary.interpret(said, timeZone, current, logId));

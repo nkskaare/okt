@@ -69,9 +69,10 @@ function Readings({ overview: { dimensions }, busy, run }: { overview: Overview;
   );
 }
 
-function SessionCard({ stored: { session }, definitions, overview, busy, onEdit, onDelete }: {
+export function SessionCard({ stored, definitions, overview, busy, onEdit, onDelete }: {
   stored: StoredSession; definitions: Definitions; overview: Overview; busy: boolean; onEdit(): void; onDelete(): void;
 }) {
+  const { session } = stored;
   const { dimensions } = overview;
   const facts = [
     session.place,
@@ -96,7 +97,7 @@ function SessionCard({ stored: { session }, definitions, overview, busy, onEdit,
   return (
     <article className="session">
       <header>
-        <div><h2>{session.sport ? sportName(session.sport) : "Session"}</h2><time dateTime={session.start}>{showDay(session.start)}</time></div>
+        <div><h2><a href={`#session/${stored.id}`}>{session.sport ? sportName(session.sport) : "Session"}</a></h2><time dateTime={session.start}>{showDay(session.start)}</time></div>
         <div><IconButton icon={Pencil} size={18} label="Edit" disabled={busy} onClick={onEdit} /><IconButton icon={Trash2} size={18} label="Delete" disabled={busy} onClick={onDelete} /></div>
       </header>
       {facts.length > 0 && <p className="facts">{facts.join(" · ")}</p>}

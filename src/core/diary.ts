@@ -4,6 +4,7 @@ import type { Alias, FrozenPack, Log, Measurement, Problem, Recording, Session, 
 import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { Definitions } from "./definitions.ts";
 import { latestPins, logIdOf, readPack } from "./packs.ts";
+import { analyse, curveOf, type Analytics, type Curve, type Period } from "./analytics.ts";
 import { exportDiary } from "./export.ts";
 import { dateIn } from "./time.ts";
 import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
@@ -145,6 +146,23 @@ export class Diary {
   }
 
   sessions = (limit?: number) => this.outside.store.sessions(limit);
+
+  /** Sums and trends up to and including today in the given time zone. */
+  async analytics(period: Period, timeZone: string): Promise<Analytics> {
+    const { store, spec } = this.outside;
+    const [{ packs }, logs, sessions, measurements] = await Promise.all([this.allPacks(), store.logs(), store.sessions(), store.measurements()]);
+    const byLog = new Map(logs.map((l) => [l.id, definitionsFor(l.packs, packs)]));
+    return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, dimensions: spec.dimensions, period, today: dateIn(this.now(), timeZone) });
+  }
+
+  /** One session, as it is stored and with what its watch files recorded. */
+  async session(id: string): Promise<{ stored: StoredSession; yaml: string; curves: Curve[] }> {
+    const stored = await this.outside.store.session(id);
+    if (!stored) throw new NotFound("This session no longer exists.");
+    const files = new Set((stored.session.sensors ?? []).flatMap((s) => s.file ?? []));
+    const recordings = await Promise.all([...files].map((f) => this.outside.store.recording(recordingIdOf(f))));
+    return { stored, yaml: toYaml(stored.session), curves: recordings.filter((r) => r !== null).map((r) => curveOf(r)) };
+  }
 
   /** Validate and store a new session. No AI is involved. */
   async add(session: Session, aliases: Alias[] = []): Promise<StoredSession> {

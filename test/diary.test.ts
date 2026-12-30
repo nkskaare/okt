@@ -188,3 +188,18 @@ test("the AI only sees packs in use", async () => {
   await diary.interpret(say("hello"), ZONE);
   expect(prompts.map((p) => p.system.includes("football/match"))).toEqual([true, false]);
 });
+
+test("height is a setting and weight is the latest reading", async () => {
+  const { diary } = setup();
+  expect(await diary.overview()).toMatchObject({ height: null, bodyMass: null });
+  expect(await diary.export()).not.toContain("cm tall");
+  await diary.setHeight(1.82);
+  await expect(diary.setHeight(182)).rejects.toThrow(Invalid);
+  await diary.addMeasurements([
+    { at: "2026-12-30T08:00:00+01:00", dimension: "body_mass", value: 82 },
+    { at: "2026-12-01T08:00:00+01:00", dimension: "body_mass", value: 84 },
+    { at: "2026-12-30T09:00:00+01:00", dimension: "heart_rate", value: 50 },
+  ]);
+  expect(await diary.overview()).toMatchObject({ height: 1.82, bodyMass: { value: 82 } });
+  expect(await diary.export()).toContain("- The person is 182 cm tall.");
+});

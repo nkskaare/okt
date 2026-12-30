@@ -46,6 +46,17 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.packsOff()).toEqual(["b"]);
   });
 
+  test("height", async () => {
+    const store = await open();
+    expect(await store.height()).toBeNull();
+    await store.setHeight(1.8);
+    await store.setHeight(1.82);
+    expect(await store.height()).toBe(1.82);
+    expect(await store.packsOff()).toEqual([]);
+    await store.setHeight(null);
+    expect(await store.height()).toBeNull();
+  });
+
   test("sessions", async () => {
     const store = await open();
     const session = { id: "a", start: "2026-12-29", entries: [{ exercise: "x/y", sets: [{ grade: { scale: "x/s", level: "5.10a" } }] }] };

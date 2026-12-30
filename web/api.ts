@@ -9,6 +9,10 @@ export interface Overview {
   latest: Pack[];
   pins: string[];
   packsOff: string[];
+  /** Metres. */
+  height: number | null;
+  /** The latest body weight. */
+  bodyMass: Measurement | null;
   logs: Log[];
   aliases: Alias[];
   dimensions: Dimensions;
@@ -57,5 +61,6 @@ export const api = {
   remove: (id: string, revision: number) => call<void>("DELETE", `/sessions/${id}?revision=${revision}`),
   addPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),
   usePack: (name: string, on: boolean) => call<void>("PUT", `/packs/${encodeURIComponent(name)}`, { on }),
+  setHeight: (height: number | null) => call<void>("PUT", "/height", { height }),
   deleteAlias: (name: string) => call<void>("DELETE", `/aliases/${encodeURIComponent(name)}`),
 };

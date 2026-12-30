@@ -43,6 +43,9 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
     setOpen(null);
     await onSaved();
   });
+  const { bodyMass: weighed } = overview;
+  const { start } = open.session;
+  const lastBodyMass = weighed && (start.length > 10 ? Date.parse(weighed.at) <= Date.parse(start) : weighed.at.slice(0, 10) <= start) ? weighed.value : undefined;
   const asking = open.questions.length > 0;
   const box = overview.model && (
     <MessageBox text={text} setText={setText} onText={say} busy={busy} run={run} canRecord={overview.transcriber !== null && canListen()}
@@ -51,14 +54,19 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
   return (
     <main className={cx(page, "grid max-w-184 grid-cols-1 gap-5")}>
       <h1>{open.stored ? "Correct session" : "Check before saving"}</h1>
-      {open.said.length > 0 && <blockquote className="border-l-2 border-line pl-3 text-muted">{open.said.filter((l) => l.from === "user").map((l, i) => <p key={i}>{l.text}</p>)}</blockquote>}
       {asking && <div className="grid gap-3 bg-panel p-4">{open.questions.map((q) => <p className={question} key={q}>{q}</p>)}{box}</div>}
       {open.problems.length > 0 && <ul className={cx(error, "list-disc pl-5")}>{open.problems.map((p, i) => <li key={i}>{p.where ? `${p.where}: ` : ""}{p.message}</li>)}</ul>}
       {open.unsaid.length > 0 && <div className={notice}>These numbers are not in your words. Check them:<ul className="list-disc pl-5">{open.unsaid.map((u) => <li key={u}>{u}</li>)}</ul></div>}
-      <SessionEditor session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions}
+      <SessionEditor key={open.said.length} session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions}
         onChange={(session) => setOpen({ ...open, session, problems: [] })} onAliases={(aliases) => setOpen({ ...open, aliases })}
-        bodyMass={open.bodyMass} onBodyMass={(bodyMass) => setOpen({ ...open, bodyMass })} />
+        bodyMass={open.bodyMass} lastBodyMass={lastBodyMass} onBodyMass={(bodyMass) => setOpen({ ...open, bodyMass })} />
       {!asking && box}
+      {open.said.length > 0 && (
+        <details>
+          <summary>What you said</summary>
+          <blockquote className="mt-2 border-l-2 border-line pl-3 text-muted">{open.said.filter((l) => l.from === "user").map((l, i) => <p key={i}>{l.text}</p>)}</blockquote>
+        </details>
+      )}
       <div className="flex flex-wrap gap-2">
         <button className={asking ? undefined : primary} disabled={!!busy} onClick={save}>{busy === "Saving" ? "Saving…" : asking ? "Save without answering" : "Save"}</button>
         <FileButton busy={busy} onFile={(file) => run("Reading file", async () => setOpen(await addFile(open, file)))} />

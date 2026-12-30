@@ -11,6 +11,9 @@ export interface DiaryStore {
   /** Names of packs that new sessions do not use. */
   packsOff(): Promise<string[]>;
   setPackOff(name: string, off: boolean): Promise<void>;
+  /** The person's height in metres. A setting, since the format has no place for it. */
+  height(): Promise<number | null>;
+  setHeight(metres: number | null): Promise<void>;
   logs(): Promise<Log[]>;
   /** Does nothing if the log exists. */
   addLog(log: Log): Promise<void>;

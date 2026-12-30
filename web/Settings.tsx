@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, FileUp } from "lucide-react";
 import type { Pack } from "../src/core/types.ts";
-import { api, type Overview } from "./api.ts";
+import { instantIn } from "../src/core/time.ts";
+import { api, timeZone, type Overview } from "./api.ts";
 import { sportName } from "./sports.ts";
-import { title, words } from "./show.ts";
+import { AmountInput, Labelled } from "./Editor.tsx";
+import { showDay, title, words } from "./show.ts";
 import { ThemePicker } from "./ThemePicker.tsx";
 import type { Run } from "./Logs.tsx";
 import { canListen } from "./voice.ts";
-import { cx, hint, notice, page, primary, quiet, section } from "./ui.ts";
+import { cx, fields, hint, notice, page, primary, quiet, section } from "./ui.ts";
 
 interface Props {
   overview: Overview;
@@ -21,6 +23,7 @@ export function Settings(props: Props) {
   return (
     <main className={cx(page, "grid max-w-184 grid-cols-1 gap-8")}>
       <h1>Settings</h1>
+      <You {...props} />
       <Packs {...props} />
       <OwnPack key={overview.ownPack} {...props} />
       <section className={section}>
@@ -60,6 +63,28 @@ function SpeechStatus() {
 }
 
 const packName = (pack: string) => (pack === "my" ? "Your own" : pack === "core" ? "Strength" : sportName(pack));
+
+function You({ overview: { height, bodyMass, dimensions }, busy, run, reload }: Props) {
+  const [tall, setTall] = useState(height ?? undefined);
+  const [weight, setWeight] = useState(bodyMass?.value);
+  const newHeight = tall !== (height ?? undefined);
+  const newWeight = weight !== undefined && weight !== bodyMass?.value;
+  return (
+    <section className={section}>
+      <h2>You</h2>
+      <form className={fields} onSubmit={(e) => { e.preventDefault(); void run("Saving", async () => {
+        if (newHeight) await api.setHeight(tall ?? null);
+        if (newWeight) await api.addMeasurement({ at: instantIn(new Date(), timeZone), dimension: "body_mass", value: weight });
+        await reload();
+      }); }}>
+        <Labelled label="Height cm"><AmountInput label="Height" value={tall} dimension="length" showAs="cm" dimensions={dimensions} onChange={setTall} /></Labelled>
+        <Labelled label="Weight kg"><AmountInput label="Weight" value={weight} dimension="body_mass" dimensions={dimensions} onChange={setWeight} /></Labelled>
+        <button className={newHeight || newWeight ? primary : undefined} disabled={!!busy || !(newHeight || newWeight) || typeof tall === "string" || typeof weight === "string"}>Save</button>
+      </form>
+      <p className={hint}>{bodyMass && `Weighed ${showDay(bodyMass.at.slice(0, 10))}. `}New sessions use your weight for exercises such as pull-ups. Each new weight is kept with its date, so earlier sessions do not change.</p>
+    </section>
+  );
+}
 
 function Packs(props: Props) {
   const { overview, busy, run, reload } = props;

@@ -95,6 +95,10 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
     await diary.usePack(c.req.param("name"), z.object({ on: z.boolean() }).parse(await c.req.json()).on);
     return c.body(null, 204);
   });
+  app.put("/api/height", async (c) => {
+    await diary.setHeight(z.object({ height: z.number().nullable() }).parse(await c.req.json()).height);
+    return c.body(null, 204);
+  });
   app.get("/api/export", async (c) => {
     const text = await diary.export();
     c.header("content-type", "text/markdown; charset=utf-8");

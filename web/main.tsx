@@ -112,7 +112,7 @@ function App() {
         : logs ? (
           editing ? <Review {...shared} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />
             : <Logs {...shared} busy={!!busy} definitionsOf={definitionsOf}
-              onEdit={edit} />
+              onEdit={edit} onReading={reload} />
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
           : open ? <Review {...shared} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
             : <Start {...shared} recording={recording} setOpen={setOpen} logged={logged} />}

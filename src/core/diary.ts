@@ -99,6 +99,8 @@ export class Diary {
       /** What new sessions use. */
       pins: await this.pinsOf(undefined, packs),
       packsOff: await this.outside.store.packsOff(),
+      height: await this.outside.store.height(),
+      bodyMass: await this.latestBodyMass(),
       logs: await this.outside.store.logs(),
       aliases: await this.outside.store.aliases(),
       dimensions: this.outside.spec.dimensions,
@@ -107,6 +109,18 @@ export class Diary {
       /** Packs whose file changed after a log pinned them. */
       changedPacks: changed,
     };
+  }
+
+  /** What the person weighed last. Every session after it uses it, until there is a newer one. */
+  private async latestBodyMass(): Promise<Measurement | null> {
+    const readings = await this.outside.store.measurements();
+    return readings.find(({ measurement: m }) => m.dimension === "body_mass" && Date.parse(m.at) <= this.now().getTime())?.measurement ?? null;
+  }
+
+  /** Metres, or null to forget it. */
+  async setHeight(metres: number | null): Promise<void> {
+    if (metres !== null && !(metres >= 0.5 && metres <= 2.8)) throw new Invalid([{ code: "height", where: "", message: "Your height must be between 50 and 280 cm." }]);
+    await this.outside.store.setHeight(metres);
   }
 
   /** Words to a draft. Stores nothing. */
@@ -343,6 +357,7 @@ export class Diary {
       aliases: await this.outside.store.aliases(),
       packs: packs.map((p) => p.content),
       dimensions: this.outside.spec.dimensions,
+      height: await this.outside.store.height(),
       now: this.now(),
     });
   }

@@ -21,6 +21,10 @@ interface PacksOffDoc {
   _id: "packsOff";
   names: string[];
 }
+interface HeightDoc {
+  _id: "height";
+  metres: number;
+}
 interface AliasDoc extends Alias {
   _id: string;
 }
@@ -43,7 +47,7 @@ export class MongoStore implements DiaryStore {
   /** The files as they came. Apart from the samples, since a document holds at most 16 MB. */
   private readonly fileDocs: Collection<FileDoc>;
   private readonly measurementDocs: Collection<MeasurementDoc>;
-  private readonly settingDocs: Collection<PacksOffDoc>;
+  private readonly settingDocs: Collection<PacksOffDoc | HeightDoc>;
 
   private constructor(client: MongoClient) {
     this.client = client;
@@ -76,10 +80,20 @@ export class MongoStore implements DiaryStore {
   }
 
   async packsOff() {
-    return (await this.settingDocs.findOne({ _id: "packsOff" }))?.names ?? [];
+    const doc = await this.settingDocs.findOne({ _id: "packsOff" }) as PacksOffDoc | null;
+    return doc?.names ?? [];
   }
   async setPackOff(name: string, off: boolean) {
     await this.settingDocs.updateOne({ _id: "packsOff" }, off ? { $addToSet: { names: name } } : { $pull: { names: name } }, { upsert: true });
+  }
+
+  async height() {
+    const doc = await this.settingDocs.findOne({ _id: "height" }) as HeightDoc | null;
+    return doc?.metres ?? null;
+  }
+  async setHeight(metres: number | null) {
+    if (metres === null) await this.settingDocs.deleteOne({ _id: "height" });
+    else await this.settingDocs.updateOne({ _id: "height" }, { $set: { metres } }, { upsert: true });
   }
 
   async logs() {

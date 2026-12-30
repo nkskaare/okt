@@ -12,7 +12,7 @@ Status: early prototype.
 
 1. Write your sport and press the record button. The session keeps the time, and the place or the route if you want.
 2. Tap the microphone to send voice messages along the way, such as "squats, five at eighty" and then "same again". Typing works too.
-3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Plain repeats such as "same again" are handled without it, and **Add again** repeats a set with one tap, also without a connection. Tap a number to correct it.
+3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Plain repeats such as "same again" are handled without it, and **Add again** repeats a set with one tap, also without a connection. Tap a number to correct it. Afterwards you get a summary to check, with a pencil on each exercise.
 4. Pause, then finish. Everything is shown for a last check. Numbers that were not in your words are pointed out.
 5. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
 6. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.
@@ -111,7 +111,9 @@ Browsers stop the GPS when the screen locks or another app is open. The app keep
 
 A file can start a session or be added to one you described, as long as both are on the same day. It gives heart rate, power, speed and elevation. For running and cross-country skiing it also fills in distance and time. No AI is involved, and none is sent the samples. Positions are used only to measure a GPX file, which has no distance of its own, but they stay in the stored file.
 
-Single readings, such as morning heart rate variability or body weight, are under **Readings**. Other programs, such as a phone shortcut, can send them too:
+Enter your weight in **Settings**. Each one is kept with its date, and a session uses the latest from before it started. Other single readings, such as morning heart rate variability, are under **Readings** in **Logs**, where you can also delete a weight. Your height is in **Settings** too, and so far only goes into the export for an AI.
+
+Other programs, such as a phone shortcut, can send readings too:
 
 ```bash
 curl http://localhost:3000/api/measurements -H 'content-type: application/json' -d '{"measurements": [{"at": "2026-12-30T06:30:00+01:00", "dimension": "heart_rate_variability", "value": 62, "source": "watch"}]}'
@@ -136,7 +138,7 @@ If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 **Analytics** shows sessions, time, distance and load lifted for 4 weeks, 13 weeks, a year or everything, next to the same number of days before. Below that are:
 
 - each week or month, by sport
-- one exercise over time, such as estimated one-rep max (bodyweight exercises use your latest weight under **Readings**), pace, total reps or hardest grade
+- one exercise over time, such as estimated one-rep max (bodyweight exercises use your latest weight), pace, total reps or hardest grade
 - pace against average heart rate
 - readings with their 7 day mean
 - sets by body part

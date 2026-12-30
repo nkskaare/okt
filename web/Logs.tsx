@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
-import type { Entry, StoredMeasurement, StoredSession } from "../src/core/types.ts";
+import type { StoredMeasurement, StoredSession } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
-import { formatAmount } from "../src/core/units.ts";
 import { api, type Overview } from "./api.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
-import { dimensionName, showDay, showRest, showSensor, showSets, title, words } from "./show.ts";
+import { dimensionName, showDay } from "./show.ts";
+import { Entries, Facts } from "./Summary.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { sportName } from "./sports.ts";
-import { cx, fields, heading, hint, notice, page, quiet, tag } from "./ui.ts";
+import { cx, fields, heading, notice, page, quiet } from "./ui.ts";
 
 export type Run = (what: string, action: () => Promise<void>) => Promise<void>;
 
-export function Logs({ overview, definitionsOf, busy, run, onEdit }: {
-  overview: Overview; definitionsOf(logId?: string): Definitions; busy: boolean; run: Run; onEdit(stored: StoredSession): void;
+export function Logs({ overview, definitionsOf, busy, run, onEdit, onReading }: {
+  onReading(): Promise<void>; overview: Overview; definitionsOf(logId?: string): Definitions; busy: boolean; run: Run; onEdit(stored: StoredSession): void;
 }) {
   const [sessions, setSessions] = useState<StoredSession[] | null>(null);
   const [limit, setLimit] = useState(50);
@@ -33,7 +33,7 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit }: {
         ))}
         {sessions?.length === limit && <button onClick={() => setLimit(limit + 100)}>Show older</button>}
       </section>
-      <Readings overview={overview} busy={busy} run={run} />
+      <Readings overview={overview} busy={busy} run={run} onChanged={onReading} />
     </main>
   );
 }
@@ -41,7 +41,7 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit }: {
 /** What people measure outside a session. The server accepts any numeric dimension. */
 const READINGS = ["heart_rate_variability", "heart_rate", "body_mass", "lactate", "glucose", "oxygen_saturation", "body_temperature"];
 
-function Readings({ overview: { dimensions }, busy, run }: { overview: Overview; busy: boolean; run: Run }) {
+function Readings({ overview: { dimensions }, busy, run, onChanged }: { overview: Overview; busy: boolean; run: Run; onChanged(): Promise<void> }) {
   const [readings, setReadings] = useState<StoredMeasurement[]>([]);
   const [dimension, setDimension] = useState(READINGS[0]!);
   const [value, setValue] = useState<number>();
@@ -55,7 +55,7 @@ function Readings({ overview: { dimensions }, busy, run }: { overview: Overview;
       <form className={cx(fields, "mt-2")} onSubmit={(e) => { e.preventDefault(); void run("Saving", async () => {
         await api.addMeasurement({ at: new Date().toISOString(), dimension, value: value! });
         setValue(undefined);
-        await reload();
+        await Promise.all([reload(), onChanged()]);
       }); }}>
         <Labelled label="What"><select value={dimension} onChange={(e) => { setDimension(e.target.value); setValue(undefined); }}>{READINGS.map((d) => <option key={d} value={d}>{name(d)}</option>)}</select></Labelled>
         <Labelled label={`Now, in ${unit}`}><AmountInput key={`${dimension} ${readings.length}`} label="Value" value={value} dimension={dimension} dimensions={dimensions} onChange={setValue} /></Labelled>
@@ -63,47 +63,25 @@ function Readings({ overview: { dimensions }, busy, run }: { overview: Overview;
       </form>
       <ul>{readings.map(({ id, measurement: m }) => (
         <li key={id}>{name(m.dimension)} <strong>{m.value} {Object.keys(dimensions[m.dimension]?.units ?? {})[0]}</strong>, {new Date(m.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-          {" "}<button className={quiet} disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteMeasurement(id); await reload(); })}>Delete</button></li>
+          {" "}<button className={quiet} disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteMeasurement(id); await Promise.all([reload(), onChanged()]); })}>Delete</button></li>
       ))}</ul>
     </details>
   );
 }
-
-const ENTRIES = "grid gap-1.5";
 
 export function SessionCard({ stored, definitions, overview, busy, onEdit, onDelete }: {
   stored: StoredSession; definitions: Definitions; overview: Overview; busy: boolean; onEdit(): void; onDelete(): void;
 }) {
   const { session } = stored;
   const { dimensions } = overview;
-  const facts = [
-    session.place,
-    session.duration !== undefined && formatAmount(session.duration, "time", undefined, dimensions).text,
-    session.effort !== undefined && ["effort", session.effort, dimensions.effort?.steps?.[session.effort - 1]].filter(Boolean).join(" "),
-    ...(session.sensors ?? []).map((s) => showSensor(s, dimensions)),
-    session.sensors?.some((s) => s.file) && "watch file",
-  ].filter(Boolean);
-  const show = (entry: Entry, key: number) => {
-    if ("group" in entry) return <li key={key} className="grid justify-items-start gap-2 border-l-2 border-muted pl-3"><span className={tag}>Superset</span><ul className={ENTRIES}>{entry.group.map(show)}</ul></li>;
-    const rest = showRest(entry.sets, dimensions);
-    return (
-      <li key={key}>
-        <strong>{title(entry.exercise)}</strong>{entry.tags?.map((t) => <span className={cx(tag, "ml-2")} key={t}>{t}</span>)}
-        <span className="flex flex-wrap gap-x-4">{showSets(entry.sets, definitions.exercise(entry.exercise), dimensions).map((line, i) => line && <span key={i}>{line}</span>)}</span>
-        {rest && <small className="block">{rest}</small>}
-        {entry.notes && <em className="block text-sm">{entry.notes}</em>}
-      </li>
-    );
-  };
   return (
     <article className="border-t border-line py-4">
       <header className={heading}>
         <div><h2><a href={`#session/${stored.id}`}>{session.sport ? sportName(session.sport) : "Session"}</a></h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
         <div className="whitespace-nowrap text-muted"><IconButton icon={Pencil} size={18} label="Edit" disabled={busy} onClick={onEdit} /><IconButton icon={Trash2} size={18} label="Delete" disabled={busy} onClick={onDelete} /></div>
       </header>
-      {facts.length > 0 && <p className={hint}>{facts.join(" · ")}</p>}
-      {session.entries && <ul className={cx(ENTRIES, "mt-2")}>{session.entries.map(show)}</ul>}
-      {session.notes && <em className="block text-sm">{session.notes}</em>}
+      <Facts session={session} dimensions={dimensions} />
+      {session.entries && <div className="mt-2"><Entries entries={session.entries} definitions={definitions} dimensions={dimensions} /></div>}
     </article>
   );
 }

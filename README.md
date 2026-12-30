@@ -127,7 +127,7 @@ The app is only reachable from the machine it runs on. Do not put it on the open
 tailscale serve --bg 3000
 ```
 
-If the address hangs, **HTTPS Certificates** may be off in Tailscale's [DNS settings](https://login.tailscale.com/admin/dns). `tailscale serve --bg --http=80 3000` works without them, but then the browser blocks the microphone and location.
+If the address hangs, Tailscale could not get a certificate. `tailscale cert` with your full `.ts.net` name says why. Usually **HTTPS Certificates** is off in the [DNS settings](https://login.tailscale.com/admin/dns), or another VPN, such as a company's, blocks the lookup. Turn that VPN off and try again. `tailscale serve --bg --http=80 3000` works without them, but then the browser blocks the microphone and location.
 
 If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 

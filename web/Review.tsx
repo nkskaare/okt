@@ -7,6 +7,7 @@ import { api, type Overview } from "./api.ts";
 import { SessionEditor } from "./Editor.tsx";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
+import { cx, error, notice, page, primary, question } from "./ui.ts";
 
 export interface Open extends Draft {
   said: Line[];
@@ -47,17 +48,17 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
       placeholder={asking ? "Answer here" : "Say what to change or add"} />
   );
   return (
-    <main className="review">
+    <main className={cx(page, "grid max-w-184 grid-cols-1 gap-5")}>
       <h1>{open.stored ? "Correct session" : "Check before saving"}</h1>
-      {open.said.length > 0 && <blockquote>{open.said.filter((l) => l.from === "user").map((l, i) => <p key={i}>{l.text}</p>)}</blockquote>}
-      {asking && <div className="panel">{open.questions.map((q) => <p className="question" key={q}>{q}</p>)}{box}</div>}
-      {open.problems.length > 0 && <ul className="problems">{open.problems.map((p, i) => <li key={i}>{p.where ? `${p.where}: ` : ""}{p.message}</li>)}</ul>}
-      {open.unsaid.length > 0 && <div className="notice">These numbers are not in your words. Check them:<ul>{open.unsaid.map((u) => <li key={u}>{u}</li>)}</ul></div>}
+      {open.said.length > 0 && <blockquote className="border-l-2 border-line pl-3 text-muted">{open.said.filter((l) => l.from === "user").map((l, i) => <p key={i}>{l.text}</p>)}</blockquote>}
+      {asking && <div className="grid gap-3 bg-panel p-4">{open.questions.map((q) => <p className={question} key={q}>{q}</p>)}{box}</div>}
+      {open.problems.length > 0 && <ul className={cx(error, "list-disc pl-5")}>{open.problems.map((p, i) => <li key={i}>{p.where ? `${p.where}: ` : ""}{p.message}</li>)}</ul>}
+      {open.unsaid.length > 0 && <div className={notice}>These numbers are not in your words. Check them:<ul className="list-disc pl-5">{open.unsaid.map((u) => <li key={u}>{u}</li>)}</ul></div>}
       <SessionEditor session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions}
         onChange={(session) => setOpen({ ...open, session, problems: [] })} onAliases={(aliases) => setOpen({ ...open, aliases })} />
       {!asking && box}
-      <div className="actions">
-        <button className={asking ? "" : "primary"} disabled={!!busy} onClick={save}>{busy === "Saving" ? "Saving…" : asking ? "Save without answering" : "Save"}</button>
+      <div className="flex flex-wrap gap-2">
+        <button className={asking ? undefined : primary} disabled={!!busy} onClick={save}>{busy === "Saving" ? "Saving…" : asking ? "Save without answering" : "Save"}</button>
         <FileButton busy={busy} onFile={(file) => run("Reading file", async () => setOpen(await addFile(open, file)))} />
         <button disabled={!!busy} onClick={() => confirm(open.stored ? "Drop your changes?" : "Throw away this session?") && setOpen(null)}>{open.stored ? "Cancel" : "Discard"}</button>
       </div>
@@ -65,11 +66,11 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
   );
 }
 
-export function FileButton({ busy, onFile }: { busy: string; onFile(file: File): void }) {
+export function FileButton({ busy, onFile, className = "flex items-center gap-2" }: { busy: string; onFile(file: File): void; className?: string }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button disabled={!!busy} onClick={() => input.current!.click()}><Watch size={20} aria-hidden="true" />{busy === "Reading file" ? "Reading…" : "Watch file"}</button>
+      <button className={className} disabled={!!busy} onClick={() => input.current!.click()}><Watch size={20} aria-hidden="true" />{busy === "Reading file" ? "Reading…" : "Watch file"}</button>
       <input ref={input} type="file" hidden aria-label="Watch file" onChange={(e) => {
         const file = e.target.files?.[0];
         // Otherwise choosing the same file again does nothing.

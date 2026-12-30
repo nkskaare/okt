@@ -1,4 +1,4 @@
-/** Everything the look depends on. style.css uses these and no other colours. */
+/** Everything the look depends on. style.css makes them Tailwind colours, and there are no others. */
 export interface Colors {
   background: string;
   panel: string;

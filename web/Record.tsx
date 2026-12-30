@@ -15,6 +15,7 @@ import { showValue, title, unitName, words } from "./show.ts";
 import { IconButton } from "./IconButton.tsx";
 import { sportId, sportName, suggestSports } from "./sports.ts";
 import { useVoice } from "./voice.ts";
+import { cx, error, hint, notice, question } from "./ui.ts";
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -33,7 +34,7 @@ export function useNow(running: boolean) {
 }
 export const Clock = ({ recording: { live } }: { recording: LiveSession }) => {
   const now = useNow(live !== null && !live.pausedAt);
-  return live && <span className={live.pausedAt ? "clock" : "clock on"}>{live.pausedAt ? "Paused" : "Recording"} {clock(activeMs(live, now))}</span>;
+  return live && <span className={live.pausedAt ? undefined : "before:mr-1.5 before:text-error before:content-['●']"}>{live.pausedAt ? "Paused" : "Recording"} {clock(activeMs(live, now))}</span>;
 };
 
 const LOCATIONS: [Location, string, LucideIcon, string][] = [
@@ -41,6 +42,8 @@ const LOCATIONS: [Location, string, LucideIcon, string][] = [
   ["place", "Place", MapPin, "Finds you once, to fill in a place you have named before"],
   ["route", "Route", Route, "Records distance and speed while this page is open"],
 ];
+
+const WAY = "grid max-w-36 flex-1 justify-items-center gap-1 border-transparent bg-transparent text-sm aria-expanded:bg-panel";
 
 /** Start a session, or log one that is over. */
 export function Start({ recording, overview, busy, run, setOpen, logged }: {
@@ -58,31 +61,33 @@ export function Start({ recording, overview, busy, run, setOpen, logged }: {
     recording.start(id, location);
   };
   return (
-    <main className="start">
-      <form onSubmit={(e) => { e.preventDefault(); if (meant) setSport(sportName(meant)); else (document.activeElement as HTMLElement | null)?.blur(); }}>
-        <input className="sport" aria-label="Sport" placeholder="What are we training?" autoComplete="off" autoCapitalize="sentences" spellCheck enterKeyHint="done"
+    <main className="mx-auto flex min-h-[calc(100dvh-2.75rem-1px)] max-w-184 flex-col items-center gap-6 px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <form className="w-full" onSubmit={(e) => { e.preventDefault(); if (meant) setSport(sportName(meant)); else (document.activeElement as HTMLElement | null)?.blur(); }}>
+        <input className="min-h-14 rounded-none border-0 border-b bg-transparent px-0 pt-0 pb-1 text-center text-[1.75rem] font-medium focus-visible:border-b-2 focus-visible:border-accent focus-visible:outline-none" aria-label="Sport" placeholder="What are we training?" autoComplete="off" autoCapitalize="sentences" spellCheck enterKeyHint="done"
           value={sport} onFocus={(e) => e.target.select()} onChange={(e) => setSport(e.target.value)} />
-        <div className="chips" aria-label="Suggestions" role="group">
-          {meant && <button type="button" className="meant" onClick={() => setSport(sportName(meant))}>Did you mean {sportName(meant)}?</button>}
-          {matches.map((s) => <button type="button" key={s} onClick={() => setSport(sportName(s))}>{sportName(s)}</button>)}
-          {isNew && <span className="hint">New sport. Check the spelling, since it is remembered.</span>}
+        <div className="mt-4 flex min-h-24 flex-wrap content-start items-center justify-center gap-2" aria-label="Suggestions" role="group">
+          {meant && <button type="button" className="rounded-full border-warning text-warning" onClick={() => setSport(sportName(meant))}>Did you mean {sportName(meant)}?</button>}
+          {matches.map((s) => <button type="button" className="rounded-full border-line" key={s} onClick={() => setSport(sportName(s))}>{sportName(s)}</button>)}
+          {isNew && <span className={hint}>New sport. Check the spelling, since it is remembered.</span>}
         </div>
       </form>
-      <button className="round record" aria-label="Start recording" title="Start recording" onClick={start}><span /></button>
-      <fieldset className="location"><legend>Location</legend>
-        <div>
+      <button className="group mt-auto size-24 shrink-0 rounded-full border-4 border-ink p-1.5" aria-label="Start recording" title="Start recording" onClick={start}>
+        <span className="block size-full rounded-full bg-error transition-transform group-active:scale-90" />
+      </button>
+      <fieldset className="text-center"><legend className="sr-only">Location</legend>
+        <div className="flex justify-center gap-2">
           {LOCATIONS.map(([value, label, Icon]) => (
-            <label key={value} title={label}><input type="radio" name="location" aria-label={label} checked={location === value} onChange={() => setLocations({ ...locations, [id]: value })} /><Icon size={20} aria-hidden="true" /></label>
+            <label key={value} title={label} className="relative grid size-11 place-items-center rounded-full text-muted has-checked:bg-panel has-checked:text-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"><input type="radio" className="absolute inset-0 size-full cursor-pointer opacity-0" name="location" aria-label={label} checked={location === value} onChange={() => setLocations({ ...locations, [id]: value })} /><Icon size={20} aria-hidden="true" /></label>
           ))}
         </div>
-        <p className="hint">{LOCATIONS.find(([value]) => value === location)![3]}</p>
+        <p className={hint}>{LOCATIONS.find(([value]) => value === location)![3]}</p>
       </fieldset>
-      <section>
-        <h2>Already done?</h2>
-        <div className="ways">
-          {overview.model && <button aria-expanded={describing} onClick={() => setDescribing(!describing)}><MessageSquareText size={20} aria-hidden="true" />Describe</button>}
-          <FileButton busy={busy} onFile={(file) => void run("Reading file", async () => setOpen(await addFile(null, file)))} />
-          <button disabled={!!busy} onClick={() => setOpen({ session: { id: "draft", start: new Intl.DateTimeFormat("sv-SE").format(new Date()) }, questions: [], aliases: [], problems: [], unsaid: [], said: [] })}><Pencil size={20} aria-hidden="true" />By hand</button>
+      <section className="mt-4 grid w-full grid-cols-1 gap-3 border-t border-line pt-4">
+        <h2 className="text-center text-sm font-normal text-muted">Already done?</h2>
+        <div className="flex justify-center gap-2">
+          {overview.model && <button className={WAY} aria-expanded={describing} onClick={() => setDescribing(!describing)}><MessageSquareText size={20} aria-hidden="true" />Describe</button>}
+          <FileButton className={WAY} busy={busy} onFile={(file) => void run("Reading file", async () => setOpen(await addFile(null, file)))} />
+          <button className={WAY} disabled={!!busy} onClick={() => setOpen({ session: { id: "draft", start: new Intl.DateTimeFormat("sv-SE").format(new Date()) }, questions: [], aliases: [], problems: [], unsaid: [], said: [] })}><Pencil size={20} aria-hidden="true" />By hand</button>
         </div>
         {describing && overview.model && (
           <MessageBox text={text} setText={setText} busy={busy} run={run} canRecord={overview.transcriber !== null} placeholder="Leg extensions, 35 kilos, 10 reps, 2 sets"
@@ -162,38 +167,38 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
   });
 
   return (
-    <main className="live">
-      <div className="live-log">
-        <div className="live-top">
-          <h1>{session.sport ? sportName(session.sport) : "Session"}</h1>
+    <main className="mx-auto flex min-h-[calc(100dvh-2.75rem)] max-w-184 flex-col">
+      <div className="grid flex-1 grid-cols-1 content-start gap-5 px-4 pt-3 pb-5">
+        <div className="flex items-center gap-1">
+          <h1 className="min-w-0 flex-1 wrap-anywhere">{session.sport ? sportName(session.sport) : "Session"}</h1>
           {live.pausedAt ? (
             <>
               <IconButton icon={Play} label="Resume" onClick={recording.resume} />
-              <IconButton icon={Square} label="Finish session" className="stop" disabled={!!busy || waiting > 0 || failed !== undefined} onClick={() => void finish(true)} />
+              <IconButton icon={Square} label="Finish session" className="text-error [&_svg]:fill-current" disabled={!!busy || waiting > 0 || failed !== undefined} onClick={() => void finish(true)} />
             </>
           ) : <IconButton icon={Pause} label="Pause or finish" onClick={recording.pause} />}
         </div>
-        <label className="live-place"><MapPin size={18} aria-hidden="true" />
-          <input list="places" aria-label="Place" placeholder="Add place" value={session.place ?? ""} onChange={(e) => edit(withKey(session, "place", e.target.value))} />
+        <label className="-mt-5 flex items-center gap-1 text-muted"><MapPin size={18} aria-hidden="true" />
+          <input className="min-h-10 border-transparent bg-transparent pl-1 text-ink" list="places" aria-label="Place" placeholder="Add place" value={session.place ?? ""} onChange={(e) => edit(withKey(session, "place", e.target.value))} />
           <datalist id="places">{places.map((p) => <option key={p} value={p} />)}</datalist>
         </label>
         {routeFailed && !busy && <button onClick={() => void finish(false)}>Finish without the route</button>}
-        <dl className="metrics">
-          <div><dt>{live.pausedAt ? "Paused" : "Time"}</dt><dd>{clock(activeMs(live, now))}</dd></div>
+        <dl className="grid grid-cols-3 gap-4">
+          <div><dt className="text-xs text-muted">{live.pausedAt ? "Paused" : "Time"}</dt><dd className="text-[1.75rem] leading-9 font-medium">{clock(activeMs(live, now))}</dd></div>
           {live.location === "route" ? (
             <>
-              <div><dt>Distance, km</dt><dd>{track.last ? (distance / 1000).toFixed(2) : "–"}</dd></div>
-              <div><dt>Average, min/km</dt><dd>{distance > 50 ? clock((moving / distance) * 1000 * 1000) : "–"}</dd></div>
+              <div><dt className="text-xs text-muted">Distance, km</dt><dd className="text-[1.75rem] leading-9 font-medium">{track.last ? (distance / 1000).toFixed(2) : "–"}</dd></div>
+              <div><dt className="text-xs text-muted">Average, min/km</dt><dd className="text-[1.75rem] leading-9 font-medium">{distance > 50 ? clock((moving / distance) * 1000 * 1000) : "–"}</dd></div>
             </>
           ) : (
             <>
-              <div><dt>Last message</dt><dd>{last ? clock(now - last.at) : "–"}</dd></div>
-              <div><dt>Sets</dt><dd>{sets}</dd></div>
+              <div><dt className="text-xs text-muted">Last message</dt><dd className="text-[1.75rem] leading-9 font-medium">{last ? clock(now - last.at) : "–"}</dd></div>
+              <div><dt className="text-xs text-muted">Sets</dt><dd className="text-[1.75rem] leading-9 font-medium">{sets}</dd></div>
             </>
           )}
         </dl>
-        {live.location === "route" && !track.last && !track.error && <p className="hint">Waiting for the GPS.</p>}
-        {track.error && <p className="error" role="alert">{track.error}</p>}
+        {live.location === "route" && !track.last && !track.error && <p className={hint}>Waiting for the GPS.</p>}
+        {track.error && <p className={error} role="alert">{track.error}</p>}
 
         {all.map(({ entry: e, path }) => {
           const fields = definitions.exercise(e.exercise)?.fields ?? {};
@@ -201,17 +206,17 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
           const shown = [...(used.length ? used : Object.keys(fields).slice(0, 2)), ...(e.sets.some((s) => "side" in s) ? ["side"] : [])];
           const name = title(e.exercise);
           return (
-            <table className="live-sets" key={path.join()}>
-              <thead><tr><th scope="col">{name}{path.length > 1 && <small> superset</small>}</th>{shown.map((f) => <th scope="col" key={f}>{words(f)} <small>{unitName(fields[f], dimensions)}</small></th>)}</tr></thead>
+            <table className="w-full" key={path.join()}>
+              <thead><tr><th scope="col" className="py-1 pr-2.5 text-left align-bottom font-semibold">{name}{path.length > 1 && <small> superset</small>}</th>{shown.map((f) => <th scope="col" className="py-1 pr-2.5 text-right align-bottom text-xs font-normal text-muted" key={f}>{words(f)} <small>{unitName(fields[f], dimensions)}</small></th>)}</tr></thead>
               <tbody>{e.sets.map((s, i) => (
-                <tr key={i}>
-                  <th scope="row">{i + 1}</th>
+                <tr key={i} className="border-t border-line">
+                  <th scope="row" className="text-left font-normal text-muted">{i + 1}</th>
                   {shown.map((f) => {
                     const on = selected?.path.join() === path.join() && selected.set === i && selected.field === f;
                     const missing = !Object.keys(s).length && f === shown[0];
                     const value = s[f] === undefined ? (missing ? "?" : "–") : showValue(s[f], fields[f], dimensions);
                     return (
-                      <td key={f}><button className={missing ? "missing" : ""} aria-pressed={on} aria-label={`${name}, set ${i + 1}, ${words(f)}: ${s[f] === undefined ? "unknown" : value}`}
+                      <td key={f} className="text-right"><button className={cx("min-w-16 border-transparent bg-transparent px-2.5 text-right text-lg aria-pressed:border-accent aria-pressed:bg-panel", missing && question)} aria-pressed={on} aria-label={`${name}, set ${i + 1}, ${words(f)}: ${s[f] === undefined ? "unknown" : value}`}
                         onClick={() => setSelected(on ? null : { path, set: i, field: f, original: s[f] })}>{value}</button></td>
                     );
                   })}
@@ -220,49 +225,49 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
             </table>
           );
         })}
-        {!all.length && <p className="empty">{live.location === "route" ? "Say anything worth noting, such as intervals or how it feels." : "Say each set when it is done, or everything at once."}</p>}
-        <AddExercise definitions={definitions} onAdd={(exercise) => setEntries([...(session.entries ?? []), { exercise, sets: [{}] }])} />
+        {!all.length && <p className="py-8 text-muted">{live.location === "route" ? "Say anything worth noting, such as intervals or how it feels." : "Say each set when it is done, or everything at once."}</p>}
+        <AddExercise className="border-transparent bg-transparent pl-0" definitions={definitions} onAdd={(exercise) => setEntries([...(session.entries ?? []), { exercise, sets: [{}] }])} />
         <div ref={bottom} />
       </div>
 
-      <section className="live-panel" aria-label="Message">
+      <section className="sticky bottom-0 grid grid-cols-1 gap-3 border-t border-line bg-panel px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]" aria-label="Message">
         {selected && set && entry && (
           <Correct name={about!} heard={entry.heard} value={set[selected.field]} field={selected.field} definitions={definitions} exercise={entry.exercise} dimensions={dimensions}
             onChange={setValue} onUndo={() => setValue(selected.original)} onClose={() => setSelected(null)}
             onDelete={() => { setSets(selected.path, (s) => replaceAt(s, selected.set, null)); setSelected(null); }} />
         )}
         {!selected && !voice.levels && (
-          <div aria-live="polite">
-            {last && <p className="said">{last.text ? `“${last.text}”` : "Writing it down…"}</p>}
-            {waiting > 0 && !failed && <p className="hint">{waiting > 1 ? `Reading ${waiting} messages…` : "Reading…"}</p>}
+          <div aria-live="polite" className="empty:hidden">
+            {last && <p className="text-xl leading-[1.6rem] font-medium wrap-anywhere">{last.text ? `“${last.text}”` : "Writing it down…"}</p>}
+            {waiting > 0 && !failed && <p className={hint}>{waiting > 1 ? `Reading ${waiting} messages…` : "Reading…"}</p>}
             {failed && (
-              <div className="failed"><p className="error" role="alert">{failed !== last && failed.text ? `“${failed.text}”: ` : ""}{failed.error}</p>
+              <div className="flex flex-wrap gap-2"><p className={cx(error, "basis-full")} role="alert">{failed !== last && failed.text ? `“${failed.text}”: ` : ""}{failed.error}</p>
                 <button onClick={() => recording.retry(failed.id)}>Try again</button><button onClick={() => recording.drop(failed.id)}>Drop message</button></div>
             )}
-            {!waiting && questions.map((q) => <p className="question" key={q}>{q}</p>)}
-            {!waiting && live.unsaid.length > 0 && <p className="notice">Not in your words, so check: {live.unsaid.join(", ")}</p>}
+            {!waiting && questions.map((q) => <p className={cx(question, "text-lg")} key={q}>{q}</p>)}
+            {!waiting && live.unsaid.length > 0 && <p className={notice}>Not in your words, so check: {live.unsaid.join(", ")}</p>}
           </div>
         )}
-        {voiceError && <p className="error" role="alert">{voiceError}</p>}
+        {voiceError && <p className={error} role="alert">{voiceError}</p>}
 
         {overview.model && (voice.levels ? (
           <>
             <Meter levels={voice.levels} />
-            <div className="controls">
+            <div className="grid min-h-20 grid-cols-[1fr_auto_1fr] place-items-center">
               <IconButton icon={X} label="Cancel" onClick={voice.cancel} />
-              <IconButton icon={ArrowUp} size={32} label="Send" className="round primary" onClick={voice.send} />
+              <IconButton icon={ArrowUp} size={32} label="Send" look="primary" shape="large" onClick={voice.send} />
             </div>
           </>
         ) : typing || !overview.transcriber ? (
-          <form className="type" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { send(text.trim(), about); setText(""); setSelected(null); setTyping(false); } }}>
+          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { send(text.trim(), about); setText(""); setSelected(null); setTyping(false); } }}>
             {overview.transcriber && <IconButton icon={Mic} label="Speak instead" onClick={() => setTyping(false)} />}
-            <input aria-label="Message" autoFocus={typing} enterKeyHint="send" placeholder={questions.length ? "Answer here" : "Squats, 5 at 80 kilos"} value={text} onChange={(e) => setText(e.target.value)} />
-            <IconButton icon={ArrowUp} label="Send" type="submit" className="primary" disabled={!text.trim()} />
+            <input className="min-w-0" aria-label="Message" autoFocus={typing} enterKeyHint="send" placeholder={questions.length ? "Answer here" : "Squats, 5 at 80 kilos"} value={text} onChange={(e) => setText(e.target.value)} />
+            <IconButton icon={ArrowUp} label="Send" type="submit" look="primary" disabled={!text.trim()} />
           </form>
         ) : (
-          <div className="controls">
+          <div className="grid min-h-20 grid-cols-[1fr_auto_1fr] place-items-center">
             <IconButton icon={Keyboard} label="Type" onClick={() => setTyping(true)} />
-            <IconButton icon={Mic} size={32} label={selected ? "Say the right value" : questions.length && !waiting ? "Answer" : "Speak"} className="round primary" onClick={() => void voice.start()} />
+            <IconButton icon={Mic} size={32} label={selected ? "Say the right value" : questions.length && !waiting ? "Answer" : "Speak"} look="primary" shape="large" onClick={() => void voice.start()} />
             {!selected && live.before && last?.status === "done" && <IconButton icon={Undo2} label="Undo message" onClick={recording.undo} />}
           </div>
         ))}
@@ -289,14 +294,14 @@ function Correct({ name, heard, value, field, exercise, definitions, dimensions,
   const input = <ValueInput spec={spec} value={value} label={name} definitions={definitions} dimensions={dimensions} onChange={onChange} />;
   const unit = numeric && typeof value === "number" ? formatAmount(value, dimension, showAs, dimensions).unit : "";
   return (
-    <div className="correct">
-      <div className="correct-top">
-        <div><h2>{name}</h2>{heard && <p className="hint">Heard “{heard}”</p>}</div>
+    <div className="grid gap-3">
+      <div className="flex items-start">
+        <div className="min-w-0 flex-1"><h2>{name}</h2>{heard && <p className={hint}>Heard “{heard}”</p>}</div>
         <IconButton icon={Trash2} label="Delete set" onClick={onDelete} />
         <IconButton icon={Undo2} label="Undo change" onClick={onUndo} />
         <IconButton icon={Check} label="Done" onClick={onClose} />
       </div>
-      {numeric ? <div className="stepper"><IconButton icon={Minus} label="Less" onClick={() => step(-1)} /><span>{input}{unit && <small>{unit}</small>}</span><IconButton icon={Plus} label="More" onClick={() => step(1)} /></div> : input}
+      {numeric ? <div className="flex items-center justify-between gap-4"><IconButton look="outlined" shape="round" icon={Minus} label="Less" onClick={() => step(-1)} /><span className="flex items-baseline gap-1.5 [&_input]:w-28 [&_input]:border-transparent [&_input]:bg-transparent [&_input]:text-center [&_input]:text-4xl [&_input]:font-medium">{input}{unit && <small>{unit}</small>}</span><IconButton look="outlined" shape="round" icon={Plus} label="More" onClick={() => step(1)} /></div> : input}
     </div>
   );
 }

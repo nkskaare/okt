@@ -4,6 +4,7 @@ import type { Definitions } from "../src/core/definitions.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
 import { title, unitName, words } from "./show.ts";
+import { cx, fields as fieldGrid, quiet, tag } from "./ui.ts";
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -37,7 +38,7 @@ export function AmountInput({ value, dimension, showAs, dimensions, label, onCha
     }
   };
   return (
-    <input className="amount" inputMode={dimension === "time" ? "text" : "decimal"} aria-label={label} placeholder="–"
+    <input inputMode={dimension === "time" ? "text" : "decimal"} aria-label={label} placeholder="–"
       aria-invalid={typeof value === "string"} value={text ?? shown.text} onChange={(e) => change(e.target.value)} onBlur={() => setText(null)} />
   );
 }
@@ -75,7 +76,7 @@ const Choice = ({ label, value, options, onChange }: { label: string; value: str
 );
 
 export const Labelled = ({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) => (
-  <label className={wide ? "field wide" : "field"}><span>{label}</span>{children}</label>
+  <label className={cx("block min-w-0", wide && "col-span-full")}><span className="block text-xs text-muted">{label}</span>{children}</label>
 );
 
 /** Optional fields. Folded away only while empty, so nothing is saved unseen. */
@@ -84,7 +85,7 @@ function More({ label, filled, children }: { label: string; filled: boolean; chi
   return (
     <details open={opened || filled} onToggle={(e) => setOpened(e.currentTarget.open)}>
       <summary>{label}</summary>
-      <div className="fields">{children}</div>
+      <div className={cx(fieldGrid, "mt-2")}>{children}</div>
     </details>
   );
 }
@@ -98,8 +99,8 @@ interface Shared {
 function EntryEditor({ entry, onChange, ...shared }: Shared & { entry: Entry; onChange(entry: Entry | null): void }) {
   if ("group" in entry) {
     return (
-      <div className="group">
-        <span className="tag">Superset</span>
+      <div className="grid gap-2 border-l-2 border-muted pl-3">
+        <span className={cx(tag, "justify-self-start")}>Superset</span>
         {entry.group.map((e, i) => (
           <EntryEditor key={i} {...shared} entry={e} onChange={(next) => {
             const group = replaceAt(entry.group, i, next);
@@ -112,6 +113,8 @@ function EntryEditor({ entry, onChange, ...shared }: Shared & { entry: Entry; on
   return <ExerciseEditor entry={entry} onChange={onChange} {...shared} />;
 }
 
+const HEAD = "text-left text-xs font-normal whitespace-nowrap text-muted";
+
 function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & { entry: ExerciseEntry; onChange(entry: Entry | null): void }) {
   const exercise = definitions.exercise(entry.exercise);
   const fields = Object.entries(exercise?.fields ?? {});
@@ -119,21 +122,21 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
   const name = title(entry.exercise);
   const warmup = entry.tags?.includes("warmup") ?? false;
   return (
-    <section className="entry" aria-label={name}>
-      <header>
+    <section className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-line pt-3" aria-label={name}>
+      <header className="flex items-baseline justify-between gap-4">
         <div>
           <h3>{exercise ? name : `${name}: unknown exercise`}</h3>
-          {entry.heard && <q>{entry.heard}</q>}
+          {entry.heard && <q className="text-sm text-muted">{entry.heard}</q>}
         </div>
-        <button className="quiet" onClick={() => onChange(null)} aria-label={`Remove ${name}`}>Remove</button>
+        <button className={quiet} onClick={() => onChange(null)} aria-label={`Remove ${name}`}>Remove</button>
       </header>
-      <div className="sets">
-        <table>
+      <div className="overflow-x-auto">
+        <table className="-mx-1 border-separate border-spacing-1 [&_input]:w-22 [&_select]:w-auto [&_select]:min-w-22">
           <thead>
             <tr>
               <th />
-              {fields.map(([field, spec]) => <th key={field}>{title(field)} <small>{unitName(spec, dimensions)}</small></th>)}
-              <th>Side</th>
+              {fields.map(([field, spec]) => <th className={HEAD} key={field}>{title(field)} <small>{unitName(spec, dimensions)}</small></th>)}
+              <th className={HEAD}>Side</th>
               <th />
             </tr>
           </thead>
@@ -142,19 +145,19 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
               const change = (field: string) => (value: Value | undefined) => setSets(replaceAt(entry.sets, i, withKey(set, field, value)));
               return (
                 <tr key={i}>
-                  <th>{i + 1}</th>
+                  <th className="font-normal text-muted">{i + 1}</th>
                   {fields.map(([field, spec]) => (
                     <td key={field}><ValueInput spec={spec} value={set[field]} label={`${name}, set ${i + 1}, ${words(field)}`} definitions={definitions} dimensions={dimensions} onChange={change(field)} /></td>
                   ))}
                   <td><Choice label={`${name}, set ${i + 1}, side`} value={set.side as string} options={["left", "right", "both"]} onChange={change("side")} /></td>
-                  <td><button className="quiet" aria-label={`Remove set ${i + 1} of ${name}`} onClick={() => setSets(replaceAt(entry.sets, i, null))}>×</button></td>
+                  <td><button className={quiet} aria-label={`Remove set ${i + 1} of ${name}`} onClick={() => setSets(replaceAt(entry.sets, i, null))}>×</button></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <button className="quiet" onClick={() => setSets([...entry.sets, { ...entry.sets.at(-1) }])}>+ Same set again</button>
+      <button className={cx(quiet, "justify-self-start")} onClick={() => setSets([...entry.sets, { ...entry.sets.at(-1) }])}>+ Same set again</button>
       <More label="Effort, rest, warm-up and notes" filled={has(entry, "effort", "rest", "tags", "notes")}>
         <Labelled label="Effort 1–10"><AmountInput label={`${name}, effort`} value={entry.effort} dimension="effort" dimensions={dimensions} onChange={(v) => onChange(withKey(entry, "effort", v))} /></Labelled>
         <Labelled label="Rest min:s"><AmountInput label={`${name}, rest`} value={entry.rest} dimension="time" dimensions={dimensions} onChange={(v) => onChange(withKey(entry, "rest", v))} /></Labelled>
@@ -168,13 +171,13 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
   );
 }
 
-export function AddExercise({ definitions, onAdd }: { definitions: Definitions; onAdd(exercise: string): void }) {
+export function AddExercise({ definitions, onAdd, className }: { className?: string; definitions: Definitions; onAdd(exercise: string): void }) {
   const listId = useId();
   const [text, setText] = useState("");
   const choices = new Map<string, string>(definitions.packs.flatMap((p) => Object.keys(p.exercises ?? {}).map((id) => [`${title(id)} (${words(p.pack)})`, `${p.pack}/${id}`] as const)));
   return (
     <>
-      <input list={listId} placeholder="Add an exercise by hand" aria-label="Add an exercise by hand" value={text} onChange={(e) => {
+      <input className={className} list={listId} placeholder="Add an exercise by hand" aria-label="Add an exercise by hand" value={text} onChange={(e) => {
         const exercise = choices.get(e.target.value);
         setText(exercise ? "" : e.target.value);
         if (exercise) onAdd(exercise);
@@ -198,7 +201,7 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
 
   return (
     <>
-      <div className="fields">
+      <div className={fieldGrid}>
         <Labelled label="Date"><input type="date" required value={date} onChange={(e) => setStart(e.target.value, time)} /></Labelled>
         <Labelled label="Start"><input type="time" value={time} onChange={(e) => setStart(date, e.target.value)} /></Labelled>
         <Labelled label="Sport"><input value={session.sport ?? ""} onChange={(e) => set("sport")(e.target.value)} /></Labelled>
@@ -209,8 +212,8 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
         <Labelled label="Body weight kg"><AmountInput label="Body weight" value={session.body_mass} dimension="mass" dimensions={dimensions} onChange={set("body_mass")} /></Labelled>
         <Labelled label="Effort 1–10"><AmountInput label="Session effort" value={session.effort} dimension="effort" dimensions={dimensions} onChange={set("effort")} /></Labelled>
         {sensors.map((s, i) => !s.file && (
-          <fieldset className="field" key={i}>
-            <legend>{title(s.dimension)}, average and max</legend>
+          <fieldset className="min-w-0 [&>input]:w-[48%] [&>input+input]:ml-[4%]" key={i}>
+            <legend className="text-xs text-muted">{title(s.dimension)}, average and max</legend>
             {(["average", "max"] as const).map((key) => (
               <AmountInput key={key} label={`${title(s.dimension)}, ${key}`} value={s[key]} dimension={s.dimension} dimensions={dimensions} onChange={(v) => {
                 const next = withKey(s, key, v);
@@ -220,9 +223,9 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
           </fieldset>
         ))}
         {[...new Set(sensors.flatMap((s) => s.file ?? []))].map((file) => (
-          <p className="wide" key={file}>
+          <p className="col-span-full" key={file}>
             Watch file: {sensors.filter((s) => s.file === file).map((s) => words(s.dimension)).join(", ")}.{" "}
-            <button className="quiet" onClick={() => setSensors(sensors.filter((s) => s.file !== file))}>Remove file</button>
+            <button className={quiet} onClick={() => setSensors(sensors.filter((s) => s.file !== file))}>Remove file</button>
           </p>
         ))}
         {!sensors.some((s) => s.dimension === "heart_rate") && (
@@ -237,8 +240,8 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
       <AddExercise definitions={definitions} onAdd={(exercise) => setEntries([...entries, { exercise, sets: [{}] }])} />
 
       {aliases.map((a, i) => (
-        <p className="remember" key={a.name}>
-          From now on, “{a.name}” means {words(a.exercise)}. <button className="quiet" onClick={() => onAliases(replaceAt(aliases, i, null))}>Do not remember</button>
+        <p className="text-sm" key={a.name}>
+          From now on, “{a.name}” means {words(a.exercise)}. <button className={quiet} onClick={() => onAliases(replaceAt(aliases, i, null))}>Do not remember</button>
         </p>
       ))}
     </>

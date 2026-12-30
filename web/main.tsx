@@ -16,6 +16,7 @@ import { Review, type Open } from "./Review.tsx";
 import { Settings } from "./Settings.tsx";
 import { applyStoredTheme } from "./use-theme.ts";
 import "./style.css";
+import { cx, error as errorText, page as pageLook } from "./ui.ts";
 
 // These bring the chart library, which recording does not need.
 const AnalyticsPage = lazy(async () => ({ default: (await import("./Analytics.tsx")).AnalyticsPage }));
@@ -30,6 +31,8 @@ function useHash() {
   }, []);
   return hash;
 }
+
+const TAB = "-mb-px flex items-center border-b-2 border-transparent px-4 text-muted no-underline aria-[current=page]:border-accent aria-[current=page]:font-semibold aria-[current=page]:text-ink";
 
 function App() {
   const hash = useHash();
@@ -90,19 +93,19 @@ function App() {
   };
   return (
     <>
-      <header className="top">
-        <nav aria-label="Mode">
-          <a href="#record" aria-current={page === "record" ? "page" : undefined}>Record</a>
-          <a href="#analytics" aria-current={page === "analytics" ? "page" : undefined}>Analytics</a>
-          <a href="#logs" aria-current={logs || page === "session" ? "page" : undefined}>Logs</a>
+      <header className="sticky top-0 z-10 flex min-h-11 items-center justify-between border-b border-line bg-background pr-1 text-sm">
+        <nav aria-label="Mode" className="flex self-stretch">
+          <a className={TAB} href="#record" aria-current={page === "record" ? "page" : undefined}>Record</a>
+          <a className={TAB} href="#analytics" aria-current={page === "analytics" ? "page" : undefined}>Analytics</a>
+          <a className={TAB} href="#logs" aria-current={logs || page === "session" ? "page" : undefined}>Logs</a>
         </nav>
-        <div>
+        <div className="flex items-center gap-2">
           {page !== "record" && <Clock recording={recording} />}
-          <a className="gear" href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
+          <a className="grid size-11 place-items-center text-muted aria-[current=page]:text-accent" href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
         </div>
       </header>
-      {error && <p className="error banner" role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
-      {!overview ? !error && <main><p role="status">Loading…</p></main>
+      {error && <p className={cx(errorText, "mx-auto max-w-184 px-4 pt-4")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
+      {!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} reload={reload} />
         : page === "analytics" ? <Suspense><AnalyticsPage overview={overview} run={run} /></Suspense>
         : page === "session" ? <Suspense><SessionPage key={hash} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} /></Suspense>

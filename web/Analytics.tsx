@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import * as Plot from "@observablehq/plot";
 import type { Analytics, Metric, Period, Sum } from "../src/core/analytics.ts";
 import { api, type Overview } from "./api.ts";
-import { Chart, INK, PlotView, TIP, type Point } from "./Chart.tsx";
+import { Chart, INK, Numbers, PlotView, TIP, type Point } from "./Chart.tsx";
+import { Labelled } from "./Editor.tsx";
 import { useKept } from "./kept.ts";
 import type { Run } from "./Logs.tsx";
 import { displayOf, hours, levelDisplay, number, shortDay } from "./scale.ts";
 import { title, words } from "./show.ts";
 import { sportName } from "./sports.ts";
+import { cx, heading, hint, page, section } from "./ui.ts";
 
 const PERIODS: [Period, string][] = [["4w", "4 weeks"], ["13w", "13 weeks"], ["1y", "1 year"], ["all", "All"]];
 const SUMS: { id: Sum; name: string; unit: string; show(value: number): string }[] = [
@@ -31,15 +33,15 @@ export function AnalyticsPage({ overview, run }: { overview: Overview; run: Run 
   }, [run, period]);
   const a = data?.analytics;
   return (
-    <main className="analytics" aria-busy={data?.period !== period}>
-      <div className="heading">
+    <main className={cx(page, "grid max-w-248 grid-cols-1 content-start gap-8 transition-opacity aria-busy:opacity-60")} aria-busy={data?.period !== period}>
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1>Analytics</h1>
-        <fieldset className="periods"><legend>Period</legend>{PERIODS.map(([id, name]) => (
-          <label key={id}><input type="radio" name="period" checked={period === id} onChange={() => setPeriod(id)} />{name}</label>
+        <fieldset className="flex rounded border border-muted max-sm:w-full"><legend className="sr-only">Period</legend>{PERIODS.map(([id, name]) => (
+          <label key={id} className="relative grid min-h-11 place-items-center border-line px-3 text-sm text-muted not-first-of-type:border-l has-checked:bg-panel has-checked:font-semibold has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent max-sm:flex-1 max-sm:px-1"><input type="radio" className="absolute inset-0 size-full cursor-pointer opacity-0" name="period" checked={period === id} onChange={() => setPeriod(id)} />{name}</label>
         ))}</fieldset>
       </div>
       {a && (a.sports.length === 0 && a.readings.length === 0
-        ? <p className="empty">{data.period === "all" ? "Nothing logged yet." : "Nothing logged in this period."}</p>
+        ? <p className="py-8 text-muted">{data.period === "all" ? "Nothing logged yet." : "Nothing logged in this period."}</p>
         : <Content a={a} overview={overview} />)}
     </main>
   );
@@ -50,10 +52,10 @@ function Content({ a, overview }: { a: Analytics; overview: Overview }) {
   const days = (Date.parse(a.to) - Date.parse(a.from)) / DAY + 1;
   return (
     <>
-      <section>
-        <p className="hint">{shortDay(a.from, true)} to {shortDay(a.to, true)}{a.before && `, compared with the ${days} days before`}. Load lifted is load × reps, warm-ups included.</p>
-        <dl className="totals">{SUMS.map(({ id, name, unit, show }) => (
-          <div key={id}><dt>{name}</dt><dd>{show(a.totals[id])} <small>{unit}</small></dd>{a.before && <dd><small>{show(a.before[id])} before</small></dd>}</div>
+      <section className={section}>
+        <p className={hint}>{shortDay(a.from, true)} to {shortDay(a.to, true)}{a.before && `, compared with the ${days} days before`}. Load lifted is load × reps, warm-ups included.</p>
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-4">{SUMS.map(({ id, name, unit, show }) => (
+          <div key={id}><dt className="text-xs text-muted">{name}</dt><dd className="text-[1.75rem] leading-9 font-medium">{show(a.totals[id])} <small>{unit}</small></dd>{a.before && <dd><small>{show(a.before[id])} before</small></dd>}</div>
         ))}</dl>
       </section>
       {a.sports.length > 0 && <PerBucket a={a} />}
@@ -76,7 +78,7 @@ function Reading({ dimension, points, overview, x }: Analytics["readings"][numbe
   const name = dimension === "mass" ? "Body weight" : title(dimension);
   const shown = useMemo(() => points.map((p): Point => ({ x: new Date(p.at), y: p.value, mean: p.mean, label: shortDay(p.at, true) })), [points]);
   const y = useMemo(() => displayOf(dimension, undefined, overview.dimensions, 0), [dimension, overview]);
-  return <section><Chart title={<h2>{name}</h2>} name={name} x={x} y={y} points={shown} note="Dots are readings. The line is the mean of the last 7 days." /></section>;
+  return <section className={section}><Chart title={<h2>{name}</h2>} name={name} x={x} y={y} points={shown} note="Dots are readings. The line is the mean of the last 7 days." /></section>;
 }
 
 function PerBucket({ a }: { a: Analytics }) {
@@ -100,24 +102,19 @@ function PerBucket({ a }: { a: Analytics }) {
     };
   }, [a, id, sum]);
   return (
-    <section>
-      <div className="heading">
+    <section className={section}>
+      <div className={heading}>
         <h2>Per {a.bucket}</h2>
-        <select aria-label="What to count" value={id} onChange={(e) => setId(e.target.value as Sum)}>{SUMS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        <select className="w-auto" aria-label="What to count" value={id} onChange={(e) => setId(e.target.value as Sum)}>{SUMS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       </div>
-      {rows.length === 0 ? <p className="hint">None in this period.</p> : (
+      {rows.length === 0 ? <p className={hint}>None in this period.</p> : (
         <>
           <PlotView options={options} label={`${sum.name} per ${a.bucket}, by sport`} height={rows.length * 56 + 40} />
-          <p className="hint">Totals to the right{sum.unit && `, in ${sum.unit}`}. All rows have the same scale.</p>
+          <p className={hint}>Totals to the right{sum.unit && `, in ${sum.unit}`}. All rows have the same scale.</p>
         </>
       )}
-      <details>
-        <summary>Table</summary>
-        <div className="scroll"><table>
-          <thead><tr><th>{a.bucket === "week" ? "Week from" : "Month"}</th>{rows.map((s) => <th key={s.sport}>{s.sport ? sportName(s.sport) : "No sport"}</th>)}</tr></thead>
-          <tbody>{a.buckets.map((b, i) => <tr key={b}><td>{b}</td>{rows.map((s) => <td key={s.sport}>{sum.show(s.perBucket[i]![id])}</td>)}</tr>).reverse()}</tbody>
-        </table></div>
-      </details>
+      <Numbers head={[a.bucket === "week" ? "Week from" : "Month", ...rows.map((s) => (s.sport ? sportName(s.sport) : "No sport"))]}
+        rows={a.buckets.map((b, i) => [b, ...rows.map((s) => sum.show(s.perBucket[i]![id]))]).reverse()} />
     </section>
   );
 }
@@ -149,14 +146,14 @@ function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: Da
   }, [metric, overview]);
   const points = useMemo(() => metric.points.map((p): Point => ({ x: new Date(p.date), y: p.value, label: shortDay(p.date, true), session: p.session })), [metric]);
   return (
-    <section>
-      <div className="choices">
-        <label className="field"><span>Exercise</span><select value={exercise.exercise} onChange={(e) => setName(e.target.value)}>
+    <section className={section}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Labelled label="Exercise"><select value={exercise.exercise} onChange={(e) => setName(e.target.value)}>
           {exercises.map((e) => <option key={e.exercise} value={e.exercise}>{title(e.exercise)} ({e.sessions})</option>)}
-        </select></label>
-        <label className="field"><span>Show</span><select value={metric.id} onChange={(e) => setMetricId(e.target.value)}>
+        </select></Labelled>
+        <Labelled label="Show"><select value={metric.id} onChange={(e) => setMetricId(e.target.value)}>
           {exercise.metrics.map((m) => <option key={m.id} value={m.id}>{metricName(m)}</option>)}
-        </select></label>
+        </select></Labelled>
       </div>
       <Chart key={`${exercise.exercise} ${metric.id}`} title={<h2>{title(exercise.exercise)}</h2>} name={`${title(exercise.exercise)}, ${metricName(metric)}`}
         note={`${METRIC_NOTES[metric.kind] ?? "Per session."} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
@@ -173,7 +170,7 @@ function Pace({ sport, points, to }: { sport: string; points: Analytics["paces"]
   })), [points, to]);
   const name = `Pace against heart rate, ${sport ? sportName(sport).toLowerCase() : "no sport"}`;
   return (
-    <section>
+    <section className={section}>
       <Chart title={<h2>{name}</h2>} name={name} column="Session" reversed points={shown} y={PACE} x={PULSE}
         note={`Faster is higher.${shown.some((p) => p.older) ? " Filled dots are the last 4 weeks, open ones are older." : ""}`} />
     </section>
@@ -191,10 +188,10 @@ function BodyParts({ parts }: { parts: Analytics["bodyParts"] }) {
     ],
   }), [parts]);
   return (
-    <section>
+    <section className={section}>
       <h2>Sets by body part</h2>
       <PlotView options={options} label="Sets by body part" height={parts.length * 26 + 50} />
-      <p className="hint">Sets without warm-ups, by what the exercise packs say each exercise trains.</p>
+      <p className={hint}>Sets without warm-ups, by what the exercise packs say each exercise trains.</p>
     </section>
   );
 }

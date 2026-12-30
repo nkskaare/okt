@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as Plot from "@observablehq/plot";
 import { clock, type Display } from "./scale.ts";
+import { cx, heading, hint } from "./ui.ts";
 
 /** Colours come from the theme. */
 export const INK = { data: "var(--accent)", light: "color-mix(in srgb, var(--accent) 40%, var(--background))", text: "var(--text)", muted: "var(--muted)", line: "var(--line)", background: "var(--background)" };
@@ -25,7 +26,7 @@ export function PlotView<T>({ options, label, height, onPick }: { options: Plot.
     ref.current!.replaceChildren(plot);
     return () => plot.remove();
   }, [options, label, width, height, onPick]);
-  return <div className="plot" ref={ref} style={{ "--height": `${height}px` } as object} />;
+  return <div ref={ref} style={{ minHeight: height }} className="[--plot-background:var(--background)] [&_figure>div]:font-sans! [&_figure>div]:text-xs! [&_svg]:overflow-visible" />;
 }
 
 export interface Point {
@@ -40,6 +41,18 @@ export interface Point {
   /** Drawn as an outline. */
   older?: boolean;
 }
+
+/** The numbers behind a chart, newest first. */
+export const Numbers = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
+  <details>
+    <summary>Table</summary>
+    <div className="mt-2 max-h-80 overflow-auto"><table className="text-sm">
+      <thead><tr>{head.map((h, i) => <th key={i} className={cx(CELL, "font-normal text-muted")}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className={CELL}>{cell}</td>)}</tr>)}</tbody>
+    </table></div>
+  </details>
+);
+const CELL = "border-b border-line py-1 pr-5 text-right whitespace-nowrap first:text-left";
 
 /** One series over time, or against another number. The chosen point is written out above it. */
 export function Chart({ title, name, note, points, y, x, line = false, dots = true, reversed = false, column = "Date" }: {
@@ -76,21 +89,16 @@ export function Chart({ title, name, note, points, y, x, line = false, dots = tr
   const label = (p: Point) => (p.session ? <a href={`#session/${p.session}`}>{p.label}</a> : p.label);
   const averaged = shown.mean !== undefined;
   return (
-    <figure className="chart">
-      <figcaption>
+    <figure className="grid min-w-0 grid-cols-1 gap-2">
+      <figcaption className={cx(heading, "flex-wrap gap-y-0")}>
         {title}
-        <output><strong>{text(shown.y!)}</strong> <small>{averaged && `7 day mean ${text(shown.mean!)}, `}{label(shown)}</small></output>
+        <output><strong className="text-xl font-semibold">{text(shown.y!)}</strong> <small>{averaged && `7 day mean ${text(shown.mean!)}, `}{label(shown)}</small></output>
       </figcaption>
       <PlotView<Point> options={options} label={name} height={200} onPick={setPicked} />
-      {note && <p className="hint">{note}</p>}
+      {note && <p className={hint}>{note}</p>}
       {dots && (
-        <details>
-          <summary>Table</summary>
-          <div className="scroll"><table>
-            <thead><tr><th>{column}</th><th>{y.unit || "Value"}</th>{averaged && <th>7 day mean</th>}</tr></thead>
-            <tbody>{[...points].reverse().map((p, i) => <tr key={i}><td>{label(p)}</td><td>{y.format(y.convert(p.y!))}</td>{averaged && <td>{y.format(y.convert(p.mean!))}</td>}</tr>)}</tbody>
-          </table></div>
-        </details>
+        <Numbers head={[column, y.unit || "Value", ...(averaged ? ["7 day mean"] : [])]}
+          rows={[...points].reverse().map((p) => [label(p), y.format(y.convert(p.y!)), ...(averaged ? [y.format(y.convert(p.mean!))] : [])])} />
       )}
     </figure>
   );

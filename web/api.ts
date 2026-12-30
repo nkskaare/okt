@@ -1,5 +1,6 @@
 import type { Alias, Dimensions, Log, Measurement, Pack, Session, StoredMeasurement, StoredSession } from "../src/core/types.ts";
-import type { Analytics, Curve, Period } from "../src/core/analytics.ts";
+import type { Analytics, Curve } from "../src/core/analytics.ts";
+import type { Slice, View } from "../src/core/views.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
 
 export interface Overview {
@@ -11,6 +12,8 @@ export interface Overview {
   packsOff: string[];
   /** Metres. */
   height: number | null;
+  /** What Analytics shows. Null until something is chosen. */
+  views: View[] | null;
   /** The latest body weight. */
   bodyMass: Measurement | null;
   logs: Log[];
@@ -71,7 +74,9 @@ export const api = {
   overview: () => call<Overview>("GET", "/overview"),
   sessions: (limit: number) => call<StoredSession[]>("GET", `/sessions?limit=${limit}`),
   session: (id: string) => call<{ stored: StoredSession; yaml: string; curves: Curve[] }>("GET", `/sessions/${encodeURIComponent(id)}`),
-  analytics: (period: Period) => call<Analytics>("GET", `/analytics?period=${period}&timeZone=${encodeURIComponent(timeZone)}`),
+  analytics: ({ period, bucket, sports }: Slice) => call<Analytics>("GET", `/analytics?${new URLSearchParams([
+    ["timeZone", timeZone], ...Object.entries(typeof period === "string" ? { period } : period), ...(bucket ? [["bucket", bucket]] : []), ...sports.map((s) => ["sport", s]),
+  ])}`),
   interpret: (said: Line[], current?: Session, logId?: string) => call<Draft>("POST", "/interpret", { said, timeZone, current, logId }),
   speechProblem: () => call<{ problem: string | null }>("GET", "/transcribe"),
   transcribe: (audio: Blob) => call<{ text: string }>("POST", "/transcribe", audio.type ? audio : new Blob([audio], { type: "audio/webm" })),
@@ -89,5 +94,6 @@ export const api = {
   addPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),
   usePack: (name: string, on: boolean) => call<void>("PUT", `/packs/${encodeURIComponent(name)}`, { on }),
   setHeight: (height: number | null) => call<void>("PUT", "/height", { height }),
+  setViews: (views: View[]) => call<void>("PUT", "/views", { views }),
   deleteAlias: (name: string) => call<void>("DELETE", `/aliases/${encodeURIComponent(name)}`),
 };

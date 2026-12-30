@@ -1,14 +1,18 @@
 import { expect, test } from "vitest";
-import { analyse, curveOf, oneRepMax, valueAt, type Period } from "../src/core/analytics.ts";
+import { vocabulary } from "open-exercise-specification";
+import { analyse, curveOf, oneRepMax, valueAt } from "../src/core/analytics.ts";
 import { Definitions } from "../src/core/definitions.ts";
 import { readPack } from "../src/core/packs.ts";
 import type { Session, StoredMeasurement } from "../src/core/types.ts";
+import type { Slice } from "../src/core/views.ts";
+import { BACK, FRONT } from "../web/body-shapes.ts";
 import { spec } from "./helpers.ts";
 
 const definitions = new Definitions(spec.packs.map((p) => readPack(p).content));
-const run = (sessions: Omit<Session, "id">[], period: Period = "4w", measurements: StoredMeasurement[] = [], today = "2026-12-30") => analyse({
+const run = (sessions: Omit<Session, "id">[], slice: Slice["period"] | Partial<Slice> = "4w", measurements: StoredMeasurement[] = [], today = "2026-12-30") => analyse({
   sessions: sessions.map((s, i) => ({ id: String(i), logId: "l", revision: 1, session: { id: String(i), ...s } })),
-  measurements, definitionsOf: () => definitions, loadOf: spec.loadOf, dimensions: spec.dimensions, period, today,
+  measurements, definitionsOf: () => definitions, loadOf: spec.loadOf, dimensions: spec.dimensions, today,
+  slice: { sports: [], period: "4w", ...(typeof slice === "string" || "from" in slice ? { period: slice } : slice) },
 });
 const squat = (start: string, ...sets: Record<string, number | string>[]) => ({ start, sport: "strength", entries: [{ exercise: "core/back_squat", sets }] });
 const metric = (a: ReturnType<typeof run>, exercise: string, id: string) => a.exercises.find((e) => e.exercise === exercise)?.metrics.find((m) => m.id === id);
@@ -50,6 +54,26 @@ test("sums per sport", () => {
   expect(metric(a, "running/run", "best distance")!.points[0]!.value).toBe(5000);
 });
 
+test("a view can be of some sports, between two dates and by month", () => {
+  const session = (start: string, sport?: string) => ({ start, ...(sport && { sport }) });
+  const sessions = [session("2026-10-01", "running"), session("2026-11-10", "x_country_skiing"), session("2026-11-20", "alpine_skiing"), session("2026-11-20"), session("2026-12-20", "alpine_skiing")];
+  const skiing = { sports: ["x_country_skiing", "alpine_skiing"] };
+  const reading = { id: "r", logId: "l", measurement: { at: "2020-01-01T07:00:00Z", dimension: "body_mass", value: 70 } };
+  // Neither other sports nor readings stretch it.
+  expect(run(sessions, { ...skiing, period: "all" }, [reading])).toMatchObject({ from: "2026-11-09", totals: { sessions: 3 }, exercises: [] });
+  expect(run(sessions, { period: "all" }).totals.sessions).toBe(5);
+  const a = run(sessions, { ...skiing, period: { from: "2026-11-15", to: "2026-11-30" }, bucket: "month" });
+  expect(a).toMatchObject({ from: "2026-11-15", to: "2026-11-30", buckets: ["2026-11-01"], totals: { sessions: 1 }, before: { sessions: 1 } });
+  // Nothing after today.
+  expect(run(sessions, { from: "2026-12-01", to: "2027-12-01" })).toMatchObject({ to: "2026-12-30", totals: { sessions: 1 } });
+  expect(run(sessions, { from: "2027-01-01" }).totals.sessions).toBe(0);
+});
+
+test("every body part can be seen on the body", () => {
+  const drawn = new Set([...FRONT, ...BACK].map(([part]) => part));
+  expect([...drawn].sort()).toEqual(Object.values(vocabulary.body_parts).flat().sort());
+});
+
 test("strength over time, without warm-ups", () => {
   expect(oneRepMax(100, 1)).toBe(100);
   expect(oneRepMax(90, 10)).toBe(120);
@@ -64,7 +88,7 @@ test("strength over time, without warm-ups", () => {
   expect(metric(a, "core/back_squat", "best load")!.points[0]!.value).toBe(75);
   // A load is not something to add up on its own.
   expect(metric(a, "core/back_squat", "total load")).toBeUndefined();
-  expect(a.bodyParts.find((p) => p.part === "quads")).toEqual({ part: "quads", primary: 3, secondary: 0 });
+  expect(a.bodyParts.find((p) => p.part === "quads")).toEqual({ part: "quads", sets: { primary: 3, secondary: 0 }, load: { primary: 675, secondary: 0 } });
   // The warm-up was lifted too.
   expect(a.totals.load).toBe(1275);
 });

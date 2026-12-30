@@ -1,4 +1,5 @@
 import type { Alias, Dimensions, Exercise, FrozenPack, Log, PerformedSet, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
+import type { View } from "./views.ts";
 
 // Everything the core needs from outside. Each port has its adapters in
 // src/adapters, and src/main.ts chooses between them.
@@ -14,6 +15,9 @@ export interface DiaryStore {
   /** The person's height in metres. A setting, since the format has no place for it. */
   height(): Promise<number | null>;
   setHeight(metres: number | null): Promise<void>;
+  /** What Analytics shows. Null until something is chosen. */
+  views(): Promise<View[] | null>;
+  setViews(views: View[]): Promise<void>;
   logs(): Promise<Log[]>;
   /** Does nothing if the log exists. */
   addLog(log: Log): Promise<void>;

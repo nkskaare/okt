@@ -23,7 +23,7 @@ test("body weight said with a session is kept as a reading", async () => {
   const stored = await diary.add(pullUps({ start }), [], 75);
   await diary.replace(stored.id, 1, stored.session, [], 76);
   expect((await store.measurements()).map((m) => m.measurement)).toEqual([{ at: start, dimension: "body_mass", value: 76 }]);
-  expect((await diary.analytics("4w", ZONE)).totals.load).toBe(76 * 8);
+  expect((await diary.analytics({ sports: [], period: "4w" }, ZONE)).totals.load).toBe(76 * 8);
 });
 
 test("nothing invalid is stored", async () => {
@@ -104,6 +104,26 @@ test("the export is valid and complete on its own", async () => {
 
 test("an empty diary can be exported", async () => {
   expect(await setup().diary.export()).toContain("Nothing has been logged yet.");
+});
+
+test("HTTP: what Analytics shows", async () => {
+  const { diary } = setup();
+  const app = createApp(diary);
+  await diary.add(pullUps({ start: "2026-12-20", sport: "strength" }));
+  await diary.add(pullUps({ start: "2026-12-21", sport: "climbing" }));
+  const ask = (query: string) => app.request(`/api/analytics?timeZone=${ZONE}&${query}`);
+  const sports = async (query: string) => ((await (await ask(query)).json()) as { sports: { sport: string }[] }).sports.map((s) => s.sport);
+  expect(await sports("period=4w")).toEqual(["climbing", "strength"]);
+  expect(await sports("period=4w&sport=strength&sport=yoga")).toEqual(["strength"]);
+  expect(await sports("from=2026-12-21&to=2026-12-22&bucket=month")).toEqual(["climbing"]);
+  for (const bad of ["", "period=5w", "from=2026-12-22&to=2026-12-21", "from=yesterday", "period=4w&bucket=day"]) expect((await ask(bad)).status).toBe(400);
+
+  const put = (views: unknown) => app.request("/api/views", { method: "PUT", body: JSON.stringify({ views }), headers: { "content-type": "application/json" } });
+  const view = { id: "a", name: "Gym", sports: ["strength"], period: "1y", panels: [{ id: "b", kind: "exercise", exercise: "core/pull_up" }] };
+  expect((await diary.overview()).views).toBeNull();
+  expect((await put([view])).status).toBe(204);
+  for (const bad of [[], [{ ...view, name: " " }], [{ ...view, panels: [{ id: "b", kind: "pie" }] }]]) expect((await put(bad)).status).toBe(400);
+  expect((await diary.overview()).views).toEqual([view]);
 });
 
 test("HTTP", async () => {

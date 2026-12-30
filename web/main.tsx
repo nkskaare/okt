@@ -2,12 +2,13 @@ import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-mono/400.css";
-import { lazy, StrictMode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Definitions } from "../src/core/definitions.ts";
 import { flatEntries } from "../src/core/sets.ts";
 import type { StoredSession } from "../src/core/types.ts";
+import type { View } from "../src/core/views.ts";
 import { api, Offline, reachable, type Overview } from "./api.ts";
 import { useLookForServer } from "./contact.ts";
 import { useKept } from "./kept.ts";
@@ -115,6 +116,17 @@ function App() {
     scrollTo(0, 0);
   }, [page, open === null, editing === null]);
 
+  /** One at a time, so the last change is the one that is kept. */
+  const saving = useRef(Promise.resolve());
+  const saveViews = useCallback((views: View[]) => {
+    setKnown((known) => {
+      const next = { ...known!, overview: { ...known!.overview, views } };
+      keepKnown(next);
+      return next;
+    });
+    saving.current = saving.current.then(() => api.setViews(views)).then(() => setError(""), (e: Error) => setError(`The view was not saved. ${e.message}`));
+  }, []);
+
   const definitionsOf = useMemo(() => {
     const cache = new Map<string, Definitions>();
     return (logId?: string) => {
@@ -151,7 +163,7 @@ function App() {
       {away && overview && !error && page === "record" && !recording.live && <p className={cx(hint, "mx-auto max-w-184 px-4 pt-4")} role="status">No contact with the server. You can record as usual, and save when it is back.</p>}
       {!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} reload={reload} />
-        : page === "analytics" ? <Suspense><AnalyticsPage key={visit} overview={overview} run={run} /></Suspense>
+        : page === "analytics" ? <Suspense><AnalyticsPage key={visit} overview={overview} logged={logged} run={run} onViews={saveViews} /></Suspense>
         : page === "session" ? <Suspense><SessionPage key={`${hash} ${visit}`} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} /></Suspense>
         : logs ? (
           editing ? <Review {...shared} knownTags={tags} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />

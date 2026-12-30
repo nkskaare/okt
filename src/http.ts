@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Conflict, Invalid, NotAvailable, NotFound, type Diary } from "./core/diary.ts";
 import { ServiceError, UnreadableFile } from "./core/ports.ts";
 import type { Session } from "./core/types.ts";
+import { Bucket, Period, Range, Views } from "./core/views.ts";
 
 // Only the outline. The spec's validator checks what is inside a session.
 const session = z.looseObject({ id: z.string(), start: z.string() }).transform((s) => s as unknown as Session);
@@ -50,8 +51,9 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   app.get("/api/sessions", async (c) => c.json(await diary.sessions(limit(100).parse(c.req.query("limit")))));
   app.get("/api/sessions/:id", async (c) => c.json(await diary.session(c.req.param("id"))));
   app.get("/api/analytics", async (c) => {
-    const query = z.object({ period: z.enum(["4w", "13w", "1y", "all"]), timeZone }).parse(c.req.query());
-    return c.json(await diary.analytics(query.period, query.timeZone));
+    const { from, to, ...query } = c.req.query();
+    const asked = z.object({ period: z.union([Period, Range]), bucket: Bucket.optional(), timeZone }).parse({ ...query, ...(from && { period: { from, to } }) });
+    return c.json(await diary.analytics({ period: asked.period, bucket: asked.bucket, sports: c.req.queries("sport") ?? [] }, asked.timeZone));
   });
   app.post("/api/interpret", async (c) => {
     const { said, timeZone, current, logId } = Interpret.parse(await c.req.json());
@@ -97,6 +99,10 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   });
   app.put("/api/height", async (c) => {
     await diary.setHeight(z.object({ height: z.number().nullable() }).parse(await c.req.json()).height);
+    return c.body(null, 204);
+  });
+  app.put("/api/views", async (c) => {
+    await diary.setViews(z.object({ views: Views }).parse(await c.req.json()).views);
     return c.body(null, 204);
   });
   app.get("/api/export", async (c) => {

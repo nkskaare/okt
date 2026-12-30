@@ -57,6 +57,16 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.height()).toBeNull();
   });
 
+  test("views", async () => {
+    const store = await open();
+    expect(await store.views()).toBeNull();
+    const view = { id: "a", name: "Skiing", sports: ["alpine_skiing"], period: { from: "2026-11-01" }, panels: [{ id: "b", kind: "body" as const, measure: "load" as const }] };
+    await store.setViews([{ ...view, name: "Other" }, view]);
+    await store.setViews([view]);
+    expect(await store.views()).toEqual([view]);
+    expect(await store.height()).toBeNull();
+  });
+
   test("sessions", async () => {
     const store = await open();
     const session = { id: "a", start: "2026-12-29", entries: [{ exercise: "x/y", sets: [{ grade: { scale: "x/s", level: "5.10a" } }] }] };

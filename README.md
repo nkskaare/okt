@@ -143,13 +143,21 @@ If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 
 ### Analytics
 
-**Analytics** shows sessions, time, distance and load lifted for 4 weeks, 13 weeks, a year or everything, next to the same number of days before. Below that are:
+**Analytics** has a tab for everything and one for each of the sports you do most. Each tab is a view with its own period: 4 weeks, 13 weeks, a year, everything or the dates you choose. With the buttons beside the tabs you can add, change, move and delete views, and choose for each:
 
-- each week or month, by sport
+- which sports it is about, such as all kinds of skiing in one
+- which charts it has, and in which order. There can be several of the same, such as one for each lift
+- whether to add up per week or month
+
+Views are stored on the server, so they are the same on every device. The charts are:
+
+- sessions, time, distance and load lifted, next to the same number of days before
+
+- each week or month, by sport or together
+- the body from the front and back, coloured by sets or load lifted. Main and also trained are kept apart, since the packs do not say how much an exercise trains each
 - one exercise over time, such as estimated one-rep max (bodyweight exercises use your latest weight), pace, total reps or hardest grade
 - pace against average heart rate
 - readings with their 7 day mean
-- sets by body part
 
 Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. The charts are drawn with [Observable Plot](https://observablehq.com/plot/), which is built on D3. A session with a watch file also shows its curves, such as heart rate, and marks when each set was finished.
 
@@ -183,7 +191,7 @@ docker compose exec -T mongo mongorestore --archive --gzip < backup.archive
 | `aliases` | Name you taught it | Yes |
 | `recordings` | Watch file: its samples in stored units, one list per dimension | Never. Deleted with its session, or later if the draft was not saved within a day |
 | `files` | Watch file, exactly as it came | As above |
-| `settings` | Setting, such as the packs that are off | Yes |
+| `settings` | Setting, such as the packs that are off or the views in Analytics | Yes |
 | `measurements` | Single reading, as in the spec, under `measurement` | Yes |
 
 Sessions are plain documents, so MongoDB can query them directly. Total reps per exercise, for example:

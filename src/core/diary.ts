@@ -4,7 +4,8 @@ import type { Alias, FrozenPack, Log, Measurement, Problem, Recording, Session, 
 import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { Definitions } from "./definitions.ts";
 import { latestPins, logIdOf, readPack } from "./packs.ts";
-import { analyse, curveOf, type Analytics, type Curve, type Period } from "./analytics.ts";
+import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
+import type { Slice, View } from "./views.ts";
 import { exportDiary } from "./export.ts";
 import { dateIn } from "./time.ts";
 import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
@@ -99,6 +100,7 @@ export class Diary {
       /** What new sessions use. */
       pins: await this.pinsOf(undefined, packs),
       packsOff: await this.outside.store.packsOff(),
+      views: await this.outside.store.views(),
       height: await this.outside.store.height(),
       bodyMass: await this.latestBodyMass(),
       logs: await this.outside.store.logs(),
@@ -169,11 +171,11 @@ export class Diary {
   sessions = (limit?: number) => this.outside.store.sessions(limit);
 
   /** Sums and trends up to and including today in the given time zone. */
-  async analytics(period: Period, timeZone: string): Promise<Analytics> {
+  async analytics(slice: Slice, timeZone: string): Promise<Analytics> {
     const { store, spec } = this.outside;
     const [{ packs }, logs, sessions, measurements] = await Promise.all([this.allPacks(), store.logs(), store.sessions(), store.measurements()]);
     const byLog = new Map(logs.map((l) => [l.id, definitionsFor(l.packs, packs)]));
-    return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, loadOf: spec.loadOf, dimensions: spec.dimensions, period, today: dateIn(this.now(), timeZone) });
+    return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, loadOf: spec.loadOf, dimensions: spec.dimensions, slice, today: dateIn(this.now(), timeZone) });
   }
 
   /** One session, as it is stored and with what its watch files recorded. */
@@ -338,6 +340,8 @@ export class Diary {
     if (!(await this.allPacks()).packs.some((p) => p.content.pack === name)) throw new NotFound("There is no such pack.");
     await this.outside.store.setPackOff(name, !on);
   }
+
+  setViews = (views: View[]): Promise<void> => this.outside.store.setViews(views);
 
   /** One file that another AI can read without any other context. */
   async export(): Promise<string> {

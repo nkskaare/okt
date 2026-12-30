@@ -2,6 +2,7 @@ import { Binary, MongoClient, MongoServerError, ObjectId, type Collection } from
 import type { DiaryStore } from "../core/ports.ts";
 import { recordingFile } from "../core/recordings.ts";
 import type { Alias, FrozenPack, Log, Recording, Session, StoredMeasurement, StoredSession } from "../core/types.ts";
+import type { View } from "../core/views.ts";
 
 type WithoutId<T> = Omit<T, "id">;
 type LogDoc = WithoutId<Log> & { _id: string };
@@ -25,6 +26,10 @@ interface HeightDoc {
   _id: "height";
   metres: number;
 }
+interface ViewsDoc {
+  _id: "views";
+  views: View[];
+}
 interface AliasDoc extends Alias {
   _id: string;
 }
@@ -47,7 +52,7 @@ export class MongoStore implements DiaryStore {
   /** The files as they came. Apart from the samples, since a document holds at most 16 MB. */
   private readonly fileDocs: Collection<FileDoc>;
   private readonly measurementDocs: Collection<MeasurementDoc>;
-  private readonly settingDocs: Collection<PacksOffDoc | HeightDoc>;
+  private readonly settingDocs: Collection<PacksOffDoc | HeightDoc | ViewsDoc>;
 
   private constructor(client: MongoClient) {
     this.client = client;
@@ -94,6 +99,14 @@ export class MongoStore implements DiaryStore {
   async setHeight(metres: number | null) {
     if (metres === null) await this.settingDocs.deleteOne({ _id: "height" });
     else await this.settingDocs.updateOne({ _id: "height" }, { $set: { metres } }, { upsert: true });
+  }
+
+  async views() {
+    const doc = await this.settingDocs.findOne({ _id: "views" }) as ViewsDoc | null;
+    return doc?.views ?? null;
+  }
+  async setViews(views: View[]) {
+    await this.settingDocs.updateOne({ _id: "views" }, { $set: { views } }, { upsert: true });
   }
 
   async logs() {

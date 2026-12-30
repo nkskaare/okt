@@ -6,7 +6,7 @@ import { Chart, INK, Numbers, PlotView, TIP, type Point } from "./Chart.tsx";
 import { Labelled } from "./Editor.tsx";
 import { useKept } from "./kept.ts";
 import type { Run } from "./Logs.tsx";
-import { displayOf, hours, levelDisplay, number, shortDay } from "./scale.ts";
+import { displayOf, hours, levelDisplay, number, shortDay, paceIn } from "./scale.ts";
 import { dimensionName, title, words } from "./show.ts";
 import { sportName } from "./sports.ts";
 import { cx, heading, hint, page, section } from "./ui.ts";
@@ -130,7 +130,6 @@ function metricName({ kind, field, only }: Metric): string {
 const METRIC_NOTES: Partial<Record<Metric["kind"], string>> = {
   one_rep_max: "From the best set of each session: load × (1 + reps ÷ 30). Sets of more than 12 reps are left out.",
   load_lifted: "Load × reps, all sets added up.",
-  pace: "Per kilometre. Faster is higher.",
   level: "Only grades on the exercise's own scale.",
 };
 
@@ -140,14 +139,15 @@ function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: Da
   const exercises = a.exercises.filter((e) => e.metrics.length);
   const exercise = exercises.find((e) => e.exercise === name) ?? exercises[0]!;
   const [pack, id] = exercise.exercise.split("/") as [string, string];
-  const bodyweight = overview.latest.find((p) => p.pack === pack)?.exercises?.[id]?.bodyweight;
+  const { bodyweight, family } = overview.latest.find((p) => p.pack === pack)?.exercises?.[id] ?? {};
+  const pace = paceIn((family ?? exercise.exercise).split("/")[0]!);
   const metric = exercise.metrics.find((m) => m.id === metricId) ?? exercise.metrics[0]!;
   const y = useMemo(() => {
     const most = Math.max(...metric.points.map((p) => p.value));
     const display = metric.levels ? levelDisplay(metric.levels) : displayOf(metric.dimension, metric.showAs, overview.dimensions, most);
-    return metric.kind === "pace" ? { ...display, unit: "/km" } : display;
-  }, [metric, overview]);
-  const points = useMemo(() => metric.points.map((p): Point => ({ x: new Date(p.date), y: p.value, label: shortDay(p.date, true), session: p.session })), [metric]);
+    return metric.kind === "pace" ? { ...display, unit: pace.unit } : display;
+  }, [metric, overview, pace.unit]);
+  const points = useMemo(() => metric.points.map((p): Point => ({ x: new Date(p.date), y: metric.kind === "pace" ? p.value * pace.share : p.value, label: shortDay(p.date, true), session: p.session })), [metric, pace.share]);
   return (
     <section className={section}>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -159,22 +159,23 @@ function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: Da
         </select></Labelled>
       </div>
       <Chart key={`${exercise.exercise} ${metric.id}`} title={<h2>{title(exercise.exercise)}</h2>} name={`${title(exercise.exercise)}, ${metricName(metric)}`}
-        note={`${METRIC_NOTES[metric.kind] ?? "Per session."}${metric.field === "load" && bodyweight ? ` The load is ${bodyweight * 100}% of your body weight, plus what you added.` : ""} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
+        note={`${metric.kind === "pace" ? `${pace.name}. Faster is higher.` : METRIC_NOTES[metric.kind] ?? "Per session."}${metric.field === "load" && bodyweight ? ` The load is ${bodyweight * 100}% of your body weight, plus what you added.` : ""} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
     </section>
   );
 }
 
-const PACE = { ...displayOf("time", undefined, {}, 0), unit: "/km" };
 const PULSE = { kind: "number", unit: "bpm" } as const;
 
 function Pace({ sport, points, to }: { sport: string; points: Analytics["paces"][number]["points"]; to: string }) {
+  const { share, unit } = paceIn(sport);
+  const y = useMemo(() => ({ ...displayOf("time", undefined, {}, 0), unit }), [unit]);
   const shown = useMemo(() => points.map((p): Point => ({
-    x: p.heartRate, y: p.pace, session: p.session, label: `${number(p.heartRate)} bpm, ${shortDay(p.date, true)}`, older: Date.parse(p.date) <= Date.parse(to) - 28 * DAY,
-  })), [points, to]);
+    x: p.heartRate, y: p.pace * share, session: p.session, label: `${number(p.heartRate)} bpm, ${shortDay(p.date, true)}`, older: Date.parse(p.date) <= Date.parse(to) - 28 * DAY,
+  })), [points, to, share]);
   const name = `Pace against heart rate, ${sport ? sportName(sport).toLowerCase() : "no sport"}`;
   return (
     <section className={section}>
-      <Chart title={<h2>{name}</h2>} name={name} column="Session" reversed points={shown} y={PACE} x={PULSE}
+      <Chart title={<h2>{name}</h2>} name={name} column="Session" reversed points={shown} y={y} x={PULSE}
         note={`Faster is higher.${shown.some((p) => p.older) ? " Filled dots are the last 4 weeks, open ones are older." : ""}`} />
     </section>
   );

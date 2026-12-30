@@ -35,3 +35,6 @@ export function displayOf(dimension: string, showAs: string | undefined, dimensi
 export const levelDisplay = (levels: string[]): Display => ({ unit: "", convert: (v) => v, format: (v) => levels[v] ?? "" });
 
 export const shortDay = (date: string, year = false) => new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year && { year: "numeric" }) });
+
+/** Paces come per kilometre. Swimmers count them per 100 metres. */
+export const paceIn = (sport: string) => (sport === "swimming" ? { share: 0.1, unit: "/100 m", name: "Per 100 metres" } : { share: 1, unit: "/km", name: "Per kilometre" });

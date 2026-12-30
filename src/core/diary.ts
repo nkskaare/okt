@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DiaryStore, LanguageModel, RecordingReader, Specification, Transcriber } from "./ports.ts";
 import type { Alias, FrozenPack, Log, Measurement, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
-import { Answer, answerSchema, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
+import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { Definitions } from "./definitions.ts";
 import { latestPins, logIdOf, readPack } from "./packs.ts";
 import { exportDiary } from "./export.ts";
@@ -106,6 +106,8 @@ export class Diary {
 
   /** Words to a draft. Stores nothing. */
   async interpret(said: Line[], timeZone: string, current?: Session, logId?: string): Promise<Draft> {
+    const repeated = sameAgain(said, current);
+    if (repeated) return { session: repeated, questions: [], aliases: [], problems: [], unsaid: [] };
     const { model, spec, store } = this.outside;
     if (!model) throw new NotAvailable("No AI model is set up. You can still add exercises by hand.");
     const { packs } = await this.allPacks();

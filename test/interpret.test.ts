@@ -122,3 +122,17 @@ test("the sport and place of a session being recorded are kept", async () => {
   const current = { id: "draft", start: "2026-12-30T17:30:12+01:00", sport: "strength", place: "my gym" };
   expect((await diary.interpret(say("8 pull-ups"), ZONE, current)).session).toMatchObject(current);
 });
+
+test("\"same again\" repeats the last set without an AI", async () => {
+  // No answers are prepared, so asking the AI would fail.
+  const { diary } = setup();
+  const set = { reps: 5, load: 80 };
+  const current = { id: "draft", start: "2026-12-30T17:30:12+01:00", entries: [{ exercise: "core/leg_press", sets: [{ reps: 8 }] }, { exercise: "core/back_squat", sets: [set] }] };
+  for (const text of ["Same again.", "same", "One more set!", "Samme igjen"]) {
+    expect((await diary.interpret(say(text), ZONE, current)).session.entries).toEqual([current.entries[0], { exercise: "core/back_squat", sets: [set, set] }]);
+  }
+  // Anything more, or nothing to repeat, is for the AI.
+  await expect(diary.interpret(say("same again but four"), ZONE, current)).rejects.toThrow();
+  await expect(diary.interpret(say("same again"), ZONE)).rejects.toThrow();
+  await expect(diary.interpret(say("same again"), ZONE, { ...current, entries: [{ exercise: "core/pull_up", sets: [{}] }] })).rejects.toThrow();
+});

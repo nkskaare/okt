@@ -61,6 +61,20 @@ export interface Draft {
   unsaid: string[];
 }
 
+const AGAIN = /^(the )?(same|same again|again|one more|one more set|same set again|samme|samme igjen|det samme|en gang til|ett sett til|en til)$/;
+/**
+ * "Same again" is said all the time between sets, so it needs no AI.
+ * Null when it is anything else, or when it is unclear which set is meant.
+ */
+export function sameAgain(said: Line[], current?: Session): Session | null {
+  const text = said.length === 1 ? said[0]!.text.toLowerCase().replace(/[^\p{L}]+/gu, " ").trim() : "";
+  const last = current?.entries?.at(-1);
+  if (!AGAIN.test(text) || !last || "group" in last) return null;
+  const set = last.sets.at(-1);
+  if (!set || !Object.keys(set).length) return null;
+  return { ...current!, entries: [...current!.entries!.slice(0, -1), { ...last, sets: [...last.sets, { ...set }] }] };
+}
+
 export const answerSchema = () => {
   const { $schema, ...schema } = z.toJSONSchema(Answer) as Record<string, unknown>;
   return schema;

@@ -4,6 +4,7 @@ import { stampEnd } from "../src/core/sets.ts";
 import { instantIn } from "../src/core/time.ts";
 import { measure, metresBetween, type Point } from "../src/core/track.ts";
 import { api, Offline, reachable, timeZone, whileReachable } from "./api.ts";
+import { useLookForServer } from "./contact.ts";
 import { useKept } from "./kept.ts";
 import { dropSound, dropSounds, keepSound, keptSound } from "./sounds.ts";
 
@@ -67,20 +68,7 @@ export function useLive() {
     change((now) => (known && !now.session.place ? { session: { ...now.session, place: known.name } } : {}));
   }, [places, change]));
 
-  /** Look for the server until it is back. */
-  const going = live !== null;
-  useEffect(() => {
-    if (!offline || !going) return;
-    const look = () => void reachable().then((yes) => yes && setOffline(false));
-    const timer = setInterval(look, 10_000);
-    addEventListener("online", look);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      clearInterval(timer);
-      removeEventListener("online", look);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, [offline, going]);
+  useLookForServer(offline && live !== null, () => setOffline(false));
 
   /** One message at a time, in the order they were said. */
   useEffect(() => {

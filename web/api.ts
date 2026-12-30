@@ -49,6 +49,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     response = await fetch(`/api${path}`, {
       method,
+      // Reading is quick. A sleeping computer would otherwise be waited for a minute or more.
+      ...(method === "GET" && { signal: AbortSignal.timeout(20_000) }),
       ...(body instanceof Blob ? { body, headers: { "content-type": body.type } }
         : body !== undefined && { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
     });

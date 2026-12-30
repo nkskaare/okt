@@ -99,7 +99,7 @@ From these times the app shows how far apart the sets were. That is the rest and
 
 Messages, voice included, are kept on the phone and sent when the server is back. The app looks for it every ten seconds. You can finish the session meanwhile: it goes on to the summary by itself, or right away with **Finish without waiting**. **Add again** and corrections by hand need no server.
 
-Opening or reloading the page does need the server, so leave the page open.
+The app also opens without the server, once it has been opened with it over HTTPS (or on localhost). You can then record, finish and correct a new session. Saving, **Logs** and **Analytics** need the server.
 
 ### Location
 

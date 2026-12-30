@@ -8,7 +8,8 @@ import { createRoot } from "react-dom/client";
 import { Definitions } from "../src/core/definitions.ts";
 import { flatEntries } from "../src/core/sets.ts";
 import type { StoredSession } from "../src/core/types.ts";
-import { api, type Overview } from "./api.ts";
+import { api, Offline, reachable, type Overview } from "./api.ts";
+import { useLookForServer } from "./contact.ts";
 import { useKept } from "./kept.ts";
 import { useLive } from "./live.ts";
 import { Logs } from "./Logs.tsx";
@@ -17,11 +18,38 @@ import { Review, type Open } from "./Review.tsx";
 import { Settings } from "./Settings.tsx";
 import { applyStoredTheme } from "./use-theme.ts";
 import "./style.css";
-import { cx, error as errorText, page as pageLook } from "./ui.ts";
+import { cx, error as errorText, hint, page as pageLook } from "./ui.ts";
 
 // These bring the chart library, which recording does not need.
 const AnalyticsPage = lazy(async () => ({ default: (await import("./Analytics.tsx")).AnalyticsPage }));
 const SessionPage = lazy(async () => ({ default: (await import("./Session.tsx")).SessionPage }));
+
+/** What the server said last, so a session can be recorded without it. */
+interface Known {
+  overview: Overview;
+  logged: string[];
+  tags: string[];
+  places: string[];
+}
+const KNOWN = "known";
+/** Only for the build that kept it, since another may expect something else. */
+const BUILD = import.meta.url.replace(/\?.*/, "");
+function lastKnown(): Known | null {
+  try {
+    const { build, ...known } = JSON.parse(localStorage.getItem(KNOWN) ?? "") as Known & { build: string };
+    return build === BUILD ? known : null;
+  } catch {
+    return null;
+  }
+}
+function keepKnown(known: Known) {
+  try {
+    localStorage.setItem(KNOWN, JSON.stringify({ build: BUILD, ...known }));
+  } catch {
+    // No room. The session being recorded needs it more.
+    localStorage.removeItem(KNOWN);
+  }
+}
 
 function useHash() {
   const [hash, setHash] = useState(location.hash);
@@ -39,10 +67,11 @@ function App() {
   const hash = useHash();
   const page = hash === "#logs" ? "logs" : hash === "#settings" ? "settings" : hash === "#analytics" ? "analytics" : hash.startsWith("#session/") ? "session" : "record";
   const logs = page === "logs";
-  const [overview, setOverview] = useState<Overview | null>(null);
-  const [places, setPlaces] = useState<string[]>([]);
-  const [tags, setTags] = useState<string[]>([]);
-  const [logged, setLogged] = useState<string[]>([]);
+  const [known, setKnown] = useState(lastKnown);
+  const { overview = null, logged = [], tags = [], places = [] } = known ?? {};
+  const [away, setAway] = useState(false);
+  /** Counts up when the server is back, so the page shown is loaded again. */
+  const [visit, setVisit] = useState(0);
   /** A new session that is over but not saved. */
   const [open, setOpen] = useKept<Open | null>("open", null);
   const [editing, setEditing] = useState<Open | null>(null);
@@ -63,14 +92,24 @@ function App() {
     }
   }, []);
   const reload = useCallback(async () => {
-    const [o, sessions] = await Promise.all([api.overview(), api.sessions(200)]);
-    setOverview(o);
-    setLogged(sessions.flatMap((s) => s.session.sport ?? []));
+    if (!(await reachable())) throw new Offline();
+    const [overview, sessions] = await Promise.all([api.overview(), api.sessions(200)]);
     const uses = Map.groupBy(sessions.flatMap((s) => flatEntries(s.session.entries).flatMap((e) => e.tags ?? [])), (t) => t);
-    setTags([...uses].sort((a, b) => b[1].length - a[1].length).map(([t]) => t));
-    setPlaces([...new Set(sessions.flatMap((s) => s.session.place ?? []))]);
+    const known: Known = {
+      overview,
+      logged: sessions.flatMap((s) => s.session.sport ?? []),
+      tags: [...uses].sort((a, b) => b[1].length - a[1].length).map(([t]) => t),
+      places: [...new Set(sessions.flatMap((s) => s.session.place ?? []))],
+    };
+    setKnown(known);
+    keepKnown(known);
+    setAway(false);
   }, []);
-  useEffect(() => void run("Loading", reload), [run, reload]);
+  /** With what was known last there is no need to wait. */
+  const refresh = useCallback(() => reload().catch((e: Error) => (e instanceof Offline ? setAway(true) : setError(e.message))), [reload]);
+  const hasKnown = known !== null;
+  useEffect(() => void (hasKnown ? refresh() : run("Loading", reload)), []);
+  useLookForServer(away, () => void refresh().then(() => { setError(""); setVisit((n) => n + 1); }));
   useEffect(() => {
     setError("");
     scrollTo(0, 0);
@@ -109,13 +148,14 @@ function App() {
         </div>
       </header>
       {error && <p className={cx(errorText, "sticky top-11 z-10 mx-auto max-w-184 bg-background px-4 py-3")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
+      {away && overview && !error && page === "record" && !recording.live && <p className={cx(hint, "mx-auto max-w-184 px-4 pt-4")} role="status">No contact with the server. You can record as usual, and save when it is back.</p>}
       {!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} reload={reload} />
-        : page === "analytics" ? <Suspense><AnalyticsPage overview={overview} run={run} /></Suspense>
-        : page === "session" ? <Suspense><SessionPage key={hash} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} /></Suspense>
+        : page === "analytics" ? <Suspense><AnalyticsPage key={visit} overview={overview} run={run} /></Suspense>
+        : page === "session" ? <Suspense><SessionPage key={`${hash} ${visit}`} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} /></Suspense>
         : logs ? (
           editing ? <Review {...shared} knownTags={tags} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />
-            : <Logs {...shared} busy={!!busy} definitionsOf={definitionsOf}
+            : <Logs key={visit} {...shared} busy={!!busy} definitionsOf={definitionsOf}
               onEdit={edit} onReading={reload} />
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
           : open ? <Review {...shared} knownTags={tags} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
@@ -124,5 +164,10 @@ function App() {
   );
 }
 
+// Browsers only allow this over HTTPS and on localhost.
+if (import.meta.env.PROD) {
+  // Asking for the update at once keeps the copy on the phone as new as the page.
+  void navigator.serviceWorker?.register("/sw.js").then((worker) => worker.update()).catch(() => {});
+}
 applyStoredTheme();
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

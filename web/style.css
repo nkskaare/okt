@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f6f3, #141715);
+  --card: light-dark(#fff, #1d211f);
+  --text: light-dark(#1b211e, #e8ece9);
+  --muted: light-dark(#5d6963, #9aa7a0);
+  --line: light-dark(#dcdfda, #333a36);
+  --accent: light-dark(#1f5c4a, #7cc7ae);
+  --on-accent: light-dark(#fff, #10201a);
+  --warn: light-dark(#fff3d6, #3a2f12);
+  --bad: light-dark(#a3261b, #ff9d92);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+main { max-width: 44rem; margin: auto; padding: 1rem max(1rem, env(safe-area-inset-left)) 4rem; }
+h1, h2, h3, p, ul, blockquote { margin: 0; }
+h1 { font-size: 1.5rem; color: var(--accent); }
+h2 { font-size: 1.1rem; }
+h3 { font-size: 1rem; }
+a { color: var(--accent); }
+small, .facts, time, q { color: var(--muted); font-size: .875rem; }
+em { display: block; font-size: .9rem; }
+.top, .session > header, .entry > header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.top { margin-bottom: 1rem; }
+
+/* 16px keeps iOS from zooming in on focus. */
+input, select, textarea, button { font: inherit; font-size: 1rem; color: inherit; }
+input, select, textarea { width: 100%; min-height: 2.5rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--bg); }
+input[type="checkbox"] { width: 1.4rem; accent-color: var(--accent); }
+textarea { resize: vertical; background: var(--card); }
+.code { font: .875rem/1.5 ui-monospace, monospace; }
+[aria-invalid="true"] { border-color: var(--bad); color: var(--bad); }
+button { min-height: 2.5rem; padding: .4rem 1rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--card); cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.quiet { border: 0; background: none; padding: .4rem .5rem; color: var(--accent); font-size: .9rem; }
+button[aria-pressed="true"] { border-color: var(--bad); color: var(--bad); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.composer { margin-top: 1rem; }
+.questions .composer { margin-top: .5rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.draft, .session { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; }
+.draft { border-color: var(--accent); display: grid; gap: 1rem; min-width: 0; }
+.draft > * { min-width: 0; }
+blockquote { border-left: 3px solid var(--line); padding-left: .75rem; color: var(--muted); }
+.notice, .questions { background: var(--warn); border-radius: .5rem; padding: .75rem; }
+.error, .problems { color: var(--bad); white-space: pre-line; overflow-wrap: anywhere; }
+.error { margin-top: .5rem; }
+
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem; align-items: end; }
+.field { display: block; border: 0; margin: 0; padding: 0; min-width: 0; }
+.field > span, legend { display: block; padding: 0; color: var(--muted); font-size: .8rem; }
+fieldset.field > input { width: 48%; }
+fieldset.field > input + input { margin-left: 4%; }
+.wide { grid-column: 1 / -1; }
+.entry { border-top: 1px solid var(--line); padding-top: .75rem; display: grid; gap: .4rem; min-width: 0; }
+.entry > button { justify-self: start; }
+.group { border-left: 3px solid var(--accent); padding-left: .75rem; display: grid; gap: .5rem; }
+details > summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+details > .fields { margin-top: .5rem; }
+.sets { overflow-x: auto; }
+table { border-spacing: .25rem; margin: 0 -.25rem; }
+thead th { text-align: left; font-size: .8rem; font-weight: 500; white-space: nowrap; color: var(--muted); }
+tbody th { font-weight: 500; color: var(--muted); }
+td .amount { width: 5.5rem; }
+td select { width: auto; min-width: 5.5rem; }
+.remember { font-size: .9rem; }
+
+.diary { display: grid; gap: .75rem; margin-top: 1.5rem; }
+.empty { color: var(--muted); padding: 2rem 0; text-align: center; }
+.session time { display: block; }
+.session > header > div:last-child { white-space: nowrap; }
+.session ul { list-style: none; padding: 0; margin-top: .5rem; display: grid; gap: .4rem; }
+.sets-text { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.tag { font-size: .75rem; color: var(--accent); border: 1px solid currentColor; border-radius: 1rem; padding: 0 .5rem; margin-left: .5rem; justify-self: start; }
+.group > .tag { margin-left: 0; }
+.settings { margin-top: 2rem; }
+.settings summary { cursor: pointer; color: var(--muted); }
+.settings h3 { margin-top: 1rem; }
+.settings > button { margin-top: .5rem; }

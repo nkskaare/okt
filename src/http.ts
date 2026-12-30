@@ -1,0 +1,94 @@
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
+import { basicAuth } from "hono/basic-auth";
+import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
+import { Conflict, Invalid, NotAvailable, NotFound, type Diary } from "./core/diary.ts";
+import { ServiceError } from "./core/ports.ts";
+import type { Session } from "./core/types.ts";
+
+// Only the outline. The spec's validator checks what is inside a session.
+const session = z.looseObject({ id: z.string(), start: z.string() }).transform((s) => s as unknown as Session);
+const aliases = z.array(z.strictObject({ name: z.string().trim().min(1).max(100), exercise: z.string() })).max(50).default([]);
+const revision = z.coerce.number().int();
+const timeZone = z.string().refine((zone) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone: zone }));
+  } catch {
+    return false;
+  }
+}, "is not a time zone");
+const Interpret = z.object({
+  said: z.array(z.object({ from: z.enum(["user", "app"]), text: z.string().trim().min(1).max(10_000) })).min(1).max(50),
+  timeZone,
+  current: session.optional(),
+  logId: z.string().optional(),
+});
+
+export function createApp(diary: Diary, options: { password?: string; webRoot?: string } = {}) {
+  const app = new Hono();
+  app.get("/api/health", (c) => c.json({ ok: true }));
+  if (options.password) app.use(basicAuth({ username: "okt", password: options.password }));
+
+  app.use("/api/*", async (c, next) => {
+    // Another website can only send these types after asking permission, which is never given.
+    if (["POST", "PUT"].includes(c.req.method) && !/^(application\/json|audio\/)/.test(c.req.header("content-type") ?? "")) {
+      return c.json({ error: "Send JSON or audio." }, 415);
+    }
+    c.header("cache-control", "no-store");
+    return next();
+  });
+  app.use("/api/*", bodyLimit({ maxSize: 25 * 1024 * 1024 }));
+
+  app.get("/api/overview", async (c) => c.json(await diary.overview()));
+  app.get("/api/sessions", async (c) => c.json(await diary.sessions(z.coerce.number().int().min(1).max(10_000).default(100).parse(c.req.query("limit")))));
+  app.post("/api/interpret", async (c) => {
+    const { said, timeZone, current, logId } = Interpret.parse(await c.req.json());
+    return c.json(await diary.interpret(said, timeZone, current, logId));
+  });
+  app.post("/api/transcribe", async (c) =>
+    c.json({ text: await diary.transcribe(new Uint8Array(await c.req.arrayBuffer()), c.req.header("content-type")!) }));
+  app.post("/api/sessions", async (c) => {
+    const body = z.object({ session, aliases }).parse(await c.req.json());
+    return c.json(await diary.add(body.session, body.aliases), 201);
+  });
+  app.put("/api/sessions/:id", async (c) => {
+    const body = z.object({ session, aliases, revision }).parse(await c.req.json());
+    return c.json(await diary.replace(c.req.param("id"), body.revision, body.session, body.aliases));
+  });
+  app.delete("/api/sessions/:id", async (c) => {
+    await diary.delete(c.req.param("id"), revision.parse(c.req.query("revision")));
+    return c.body(null, 204);
+  });
+  app.delete("/api/aliases/:name", async (c) => {
+    await diary.deleteAlias(c.req.param("name"));
+    return c.body(null, 204);
+  });
+  app.post("/api/packs", async (c) => {
+    const { yaml } = z.object({ yaml: z.string().max(1_000_000) }).parse(await c.req.json());
+    return c.json({ id: await diary.publishPack(yaml) }, 201);
+  });
+  app.get("/api/export", async (c) => {
+    const text = await diary.export();
+    c.header("content-type", "text/markdown; charset=utf-8");
+    c.header("content-disposition", `attachment; filename="training-diary-${new Date().toISOString().slice(0, 10)}.md"`);
+    return c.body(text);
+  });
+  app.all("/api/*", (c) => c.json({ error: "There is nothing here." }, 404));
+
+  if (options.webRoot) app.use("*", serveStatic({ root: options.webRoot }));
+
+  app.onError((e, c) => {
+    if (e instanceof Invalid) return c.json({ error: e.message, problems: e.problems }, 422);
+    if (e instanceof z.ZodError) return c.json({ error: z.prettifyError(e) }, 400);
+    if (e instanceof SyntaxError) return c.json({ error: "That is not valid JSON." }, 400);
+    if (e instanceof Conflict) return c.json({ error: e.message }, 409);
+    if (e instanceof NotFound) return c.json({ error: e.message }, 404);
+    if (e instanceof NotAvailable) return c.json({ error: e.message }, 501);
+    if (e instanceof ServiceError) return c.json({ error: e.message }, 502);
+    if ("getResponse" in e) return (e as { getResponse(): Response }).getResponse();
+    console.error(e);
+    return c.json({ error: "Something went wrong on the server. Its log says what." }, 500);
+  });
+  return app;
+}

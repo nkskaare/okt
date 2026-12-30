@@ -1,0 +1,121 @@
+import { expect, test } from "vitest";
+import { parse } from "yaml";
+import { validate } from "open-exercise-specification";
+import { Conflict, Invalid } from "../src/core/diary.ts";
+import { createApp } from "../src/http.ts";
+import { MY_PACK, setup, spec } from "./helpers.ts";
+
+const pullUps = (over = {}) => ({ id: "draft", start: "2026-12-30", sport: "strength", entries: [{ exercise: "core/pull_up", sets: [{ reps: 8 }] }], ...over });
+
+test("sessions get an ID, and two on one day differ", async () => {
+  const { diary } = setup();
+  expect((await diary.add(pullUps())).session.id).toBe("2026-12-30-strength");
+  expect((await diary.add(pullUps())).session.id).toBe("2026-12-30-strength-2");
+  expect((await diary.add(pullUps({ sport: undefined }))).session.id).toBe("2026-12-30-session");
+});
+
+test("nothing invalid is stored", async () => {
+  const { diary, store } = setup();
+  await expect(diary.add(pullUps({ entries: [{ exercise: "core/pull_up", sets: [{ load: 5 }] }] }))).rejects.toThrow(/entries\.0\.sets\.0\.load.*no field/);
+  await expect(diary.add(pullUps(), [{ name: "x", exercise: "core/nope" }])).rejects.toThrow(Invalid);
+  expect(await store.sessions()).toEqual([]);
+  expect(await store.logs()).toEqual([]);
+});
+
+test("a new pack version starts a new log and leaves the old one alone", async () => {
+  const { diary, store } = setup();
+  await diary.publishPack(MY_PACK);
+  const old = await diary.add(pullUps({ entries: [{ exercise: "my/box_jump", sets: [{ reps: 5 }] }] }));
+  const before = await store.logs();
+  expect(before[0]!.packs[0]).toBe("my@0.1");
+  expect(before[0]!.packs.at(-1)).toBe("core@0.1");
+
+  await diary.publishPack(MY_PACK.replace('"0.1"', '"0.2"').replace("reps: count,", "reps: count, laps: count,"));
+  const withLaps = [{ exercise: "my/box_jump", sets: [{ laps: 1 }] }];
+  const added = await diary.add(pullUps({ entries: withLaps }));
+  expect(added.logId).not.toBe(old.logId);
+  expect((await store.logs())[0]).toEqual(before[0]);
+
+  // The old session is still read with 0.1, which has no laps.
+  await expect(diary.replace(old.id, 1, { ...old.session, entries: withLaps })).rejects.toThrow(/no field/);
+  const changed = await diary.replace(old.id, 1, { ...old.session, id: "other", notes: "Tired" });
+  expect(changed).toMatchObject({ logId: old.logId, revision: 2, session: { id: old.session.id, notes: "Tired" } });
+  await expect(diary.replace(old.id, 1, old.session)).rejects.toThrow(Conflict);
+});
+
+test("a published pack cannot change", async () => {
+  const { diary } = setup();
+  expect(await diary.publishPack(MY_PACK)).toBe("my@0.1");
+  expect(await diary.publishPack(`# only a comment\n${MY_PACK}`)).toBe("my@0.1");
+  await expect(diary.publishPack(MY_PACK.replace("onto a box", "over a box"))).rejects.toThrow(/already published/);
+  await expect(diary.publishPack(MY_PACK.replace('"0.1"', '"0.2"').replace("reps: count, ", ""))).rejects.toThrow(/removed since 0.1/);
+  await expect(diary.publishPack('pack: core\nversion: "0.2"')).rejects.toThrow(Invalid);
+  await expect(diary.publishPack('pack: yours\nversion: "0.1"')).rejects.toThrow(/must be called my/);
+});
+
+test("changing the spec's file cannot change what was pinned", async () => {
+  const { diary, store } = setup();
+  const stored = await diary.add(pullUps());
+  const edited = { ...spec, packs: spec.packs.map((p) => p.replace("until the chin passes it", "a little").replace("reps: count, added_load: mass", "added_load: mass")) };
+  const later = setup([], { store, spec: edited }).diary;
+  expect((await later.overview()).changedPacks).toEqual(["core@0.1"]);
+  expect(await later.export()).toContain("until the chin passes it");
+  await later.replace(stored.id, 1, stored.session);
+  expect((await later.add(pullUps())).logId).toBe(stored.logId);
+});
+
+test("the export is valid and complete on its own", async () => {
+  const { diary } = setup();
+  await diary.publishPack(MY_PACK);
+  await diary.add(pullUps({ start: "2026-12-30T18:00+01:00", notes: "```\nyes: 27:30 # not a comment" }), [{ name: "no", exercise: "core/pull_up" }]);
+  await diary.add(pullUps({ start: "2026-12-29", sport: "climbing", duration: 5400, entries: [
+    { exercise: "climbing/finger_pull_up", tags: ["warmup"], sets: [{ reps: 5, edge_depth: 0.02 }, {}] },
+    { group: [{ exercise: "climbing/boulder", sets: [{ grade: { scale: "my/my_gym", level: "blue" } }] }] },
+  ] }));
+  await diary.publishPack(MY_PACK.replace('"0.1"', '"0.2"'));
+  await diary.add(pullUps({ start: "2026-12-31" }));
+
+  const text = await diary.export();
+  const blocks = [...text.matchAll(/^(`{3,})yaml\n([\s\S]*?)^\1$/gm)].map((m) => m[2]!);
+  const packs = blocks.filter((b) => b.startsWith("pack:"));
+  const logs = blocks.filter((b) => !b.startsWith("pack:"));
+  expect(logs).toHaveLength(2);
+  expect(logs.map((l) => parse(l).sessions.map((s: { start: string }) => s.start))).toEqual([["2026-12-29", "2026-12-30T18:00+01:00"], ["2026-12-31"]]);
+
+  // Only the packs in the file, so a missing definition would show. Pins of packs nothing uses are not included.
+  const problems = Object.values(validate({ a: logs[0]!, b: logs[1]!, ...Object.fromEntries(packs.map((p, i) => [`p${i}`, p])) })).flat();
+  expect(problems.filter((p) => p.code !== "unknown_pack")).toEqual([]);
+  expect(packs.map((p) => parse(p).pack).sort()).toEqual(["climbing", "core", "my"]);
+  expect(text).toContain("| `time` | s | yes |");
+  expect(text).not.toContain("back_squat");
+  expect(text).toMatchSnapshot();
+});
+
+test("an empty diary can be exported", async () => {
+  expect(await setup().diary.export()).toContain("Nothing has been logged yet.");
+});
+
+test("HTTP", async () => {
+  const { diary } = setup();
+  const app = createApp(diary);
+  const send = (method: string, path: string, body: unknown, type = "application/json") =>
+    app.request(path, { method, body: JSON.stringify(body), headers: { "content-type": type } });
+
+  const created = await send("POST", "/api/sessions", { session: pullUps() });
+  expect(created.status).toBe(201);
+  const { id } = await created.json() as { id: string };
+  expect((await send("POST", "/api/sessions", { session: pullUps() }, "text/plain")).status).toBe(415);
+  expect((await send("POST", "/api/sessions", { session: pullUps({ effort: 11 }) })).status).toBe(422);
+  expect((await send("POST", "/api/sessions", { session: 5 })).status).toBe(400);
+  expect((await send("POST", "/api/interpret", { said: [{ from: "user", text: "x" }], timeZone: "Mars" })).status).toBe(400);
+  expect((await send("PUT", `/api/sessions/${id}`, { session: pullUps({ effort: 5 }), revision: 1 })).status).toBe(200);
+  expect((await app.request(`/api/sessions/${id}?revision=1`, { method: "DELETE" })).status).toBe(409);
+  expect((await app.request(`/api/sessions/${id}?revision=2`, { method: "DELETE" })).status).toBe(204);
+  expect((await app.request("/api/transcribe", { method: "POST", body: "x", headers: { "content-type": "audio/webm" } })).status).toBe(501);
+  expect((await app.request("/api/export")).headers.get("content-disposition")).toContain(".md");
+
+  const locked = createApp(diary, { password: "secret" });
+  expect((await locked.request("/api/sessions")).status).toBe(401);
+  expect((await locked.request("/api/health")).status).toBe(200);
+  expect((await locked.request("/api/sessions", { headers: { authorization: `Basic ${btoa("okt:secret")}` } })).status).toBe(200);
+});

@@ -1,0 +1,50 @@
+import type { Alias, Dimensions, FrozenPack, Log, Problem, Session, StoredSession } from "./types.ts";
+
+// Everything the core needs from outside. Each port has its adapters in
+// src/adapters, and src/main.ts chooses between them.
+
+/** Storage. There is deliberately no way to change a log or a pack. */
+export interface DiaryStore {
+  packs(): Promise<FrozenPack[]>;
+  /** Keeps the pack that is already there if the ID is taken, and returns the one kept. */
+  addPack(pack: FrozenPack): Promise<FrozenPack>;
+  logs(): Promise<Log[]>;
+  /** Does nothing if the log exists. */
+  addLog(log: Log): Promise<void>;
+  /** Newest first. */
+  sessions(limit?: number): Promise<StoredSession[]>;
+  session(id: string): Promise<StoredSession | null>;
+  /** Null if the log already has a session with this session.id. */
+  addSession(logId: string, session: Session): Promise<StoredSession | null>;
+  /** Null if the stored revision is no longer the given one. */
+  replaceSession(id: string, revision: number, session: Session): Promise<StoredSession | null>;
+  deleteSession(id: string, revision: number): Promise<boolean>;
+  aliases(): Promise<Alias[]>;
+  putAlias(alias: Alias): Promise<void>;
+  deleteAlias(name: string): Promise<void>;
+}
+
+/** The specification: its vocabulary, published packs and validator. */
+export interface Specification {
+  dimensions: Dimensions;
+  /** YAML text of every published pack version. */
+  packs: string[];
+  /** Check one YAML file, looking up definitions in the given packs. */
+  validate(yaml: string, packs: string[]): Problem[];
+}
+
+/** Any AI model that can answer in JSON, remote or local. */
+export interface LanguageModel {
+  name: string;
+  /** The answer is not trusted: the core checks it against the schema again. */
+  complete(request: { system: string; user: string; schema: Record<string, unknown> }): Promise<unknown>;
+}
+
+/** Speech to text. Not needed for dictation tools that type into the text box. */
+export interface Transcriber {
+  name: string;
+  transcribe(audio: Uint8Array<ArrayBuffer>, mimeType: string): Promise<string>;
+}
+
+/** An adapter's outside service failed. The message is shown to the user. */
+export class ServiceError extends Error {}

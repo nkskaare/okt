@@ -1,0 +1,40 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mongo: { condition: service_healthy }
+    env_file:
+      - { path: .env, required: false }
+    environment:
+      MONGODB_URL: mongodb://mongo:27017/okt
+      PORT: "3000"
+    # Only this machine can reach it. See "Use it from your phone" in the README.
+    ports: ["127.0.0.1:${OKT_PORT:-3000}:3000"]
+    # Lets the app use an AI server running directly on this machine.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    # No published port: only the app can reach it.
+    volumes: ["mongo:/data/db"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand('ping').ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  # A local AI model. Starts only with: docker compose --profile local up
+  ollama:
+    image: ollama/ollama
+    profiles: [local]
+    restart: unless-stopped
+    environment:
+      # The packs do not fit in the default context.
+      OLLAMA_CONTEXT_LENGTH: "16384"
+    volumes: ["ollama:/root/.ollama"]
+
+volumes:
+  mongo:
+  ollama:

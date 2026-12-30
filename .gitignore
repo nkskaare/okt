@@ -1,0 +1,14 @@
+node_modules/
+dist/
+
+# Secrets, and anything that could hold training data. This repo is public.
+.env
+.env.*
+!.env.example
+data/
+backup*/
+*.archive
+training-diary-*.md
+*.fit
+*.gpx
+*.tcx

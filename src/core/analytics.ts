@@ -1,4 +1,5 @@
 import type { Definitions } from "./definitions.ts";
+import { shareOf } from "./load.ts";
 import type { Specification } from "./ports.ts";
 import { flatEntries } from "./sets.ts";
 import type { Dimensions, ExerciseEntry, PerformedSet, Recording, StoredMeasurement, StoredSession } from "./types.ts";
@@ -104,7 +105,7 @@ const liftedIn = (set: PerformedSet, load: number | null) => Math.max(0, load ??
 /** What can be followed over time for one exercise in one session. */
 function metricsOf(entries: ExerciseEntry[], definitions: Definitions, dimensions: Dimensions, loadOf: LoadOf): (Omit<Metric, "points"> & { value: number })[] {
   const { exercise } = entries[0]!;
-  const { fields = {}, bodyweight } = definitions.exercise(exercise) ?? {};
+  const { fields = {} } = definitions.exercise(exercise) ?? {};
   const sets = entries.flatMap((e) => e.sets);
   const found: (Omit<Metric, "points"> & { value: number })[] = [];
   const best = (values: (number | null | undefined)[]) => {
@@ -115,7 +116,7 @@ function metricsOf(entries: ExerciseEntry[], definitions: Definitions, dimension
     if (value !== undefined) found.push({ id: [metric.kind, metric.field, metric.only].filter(Boolean).join(" "), ...metric, value });
   };
 
-  if (("load" in fields || bodyweight) && "reps" in fields) {
+  if (("load" in fields || shareOf(exercise, definitions.exercise(exercise))) && "reps" in fields) {
     push({ kind: "one_rep_max", field: "load", dimension: "mass" }, best(sets.map((s) => oneRepMax(loadOf(exercise, s) ?? 0, amount(s, "reps") ?? 0))));
     push({ kind: "load_lifted", field: "load", dimension: "mass" }, sets.reduce((n, s) => n + liftedIn(s, loadOf(exercise, s)), 0) || undefined);
   }
@@ -209,7 +210,7 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
     const bodyMass = bodyMassAt(stored.session.start, taken);
     const load: LoadOf = (id, set) => {
       const exercise = definitions.exercise(id);
-      return exercise ? loadOf(exercise, set, bodyMass) : null;
+      return exercise ? loadOf(exercise, set, { bodyweight: shareOf(id, exercise), bodyMass }) : null;
     };
     const sums = sumsOf(stored, definitions, load);
     if (date < from) {
@@ -217,7 +218,7 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
       continue;
     }
     add(totals, sums);
-    if (bodyMass === null) unknownLoads += flatEntries(stored.session.entries).reduce((n, e) => n + (definitions.exercise(e.exercise)?.bodyweight ? e.sets.filter((s) => amount(s, "reps")).length : 0), 0);
+    if (bodyMass === null) unknownLoads += flatEntries(stored.session.entries).reduce((n, e) => n + (shareOf(e.exercise, definitions.exercise(e.exercise)) ? e.sets.filter((s) => amount(s, "reps")).length : 0), 0);
     const sport = stored.session.sport ?? "";
     if (!sports.has(sport)) sports.set(sport, { total: none(), perBucket: buckets.map(none) });
     add(sports.get(sport)!.total, sums);

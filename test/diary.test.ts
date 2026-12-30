@@ -3,6 +3,7 @@ import { parse } from "yaml";
 import { validate } from "open-exercise-specification";
 import { Conflict, Invalid } from "../src/core/diary.ts";
 import { createApp } from "../src/http.ts";
+import { readPack } from "../src/core/packs.ts";
 import { answer, MY_PACK, say, setup, spec, ZONE } from "./helpers.ts";
 
 const pullUps = (over = {}) => ({ id: "draft", start: "2026-12-30", sport: "strength", entries: [{ exercise: "core/pull_up", sets: [{ reps: 8 }] }], ...over });
@@ -73,6 +74,21 @@ test("changing the spec's file cannot change what was pinned", async () => {
   expect(await later.export()).toContain("until the chin passes it");
   await later.replace(stored.id, 1, stored.session);
   expect((await later.add(pullUps())).logId).toBe(stored.logId);
+});
+
+test("a diary that pinned packs from before the shares of body weight moved still works", async () => {
+  const { diary, store } = setup();
+  const old = (pack: string, exercises: string) => readPack(`pack: ${pack}\nversion: "0.1"\nexercises:\n${exercises}`);
+  await store.addPack(old("core", "  pull_up:\n    bodyweight: 0.9\n    fields: {reps: count, added_load: mass}\n"));
+  await store.addPack(old("running", "  run:\n    fields: {distance: distance, elevation_gain: elevation}\n"));
+  const weighed = await diary.add(pullUps({ start: "2026-12-30T10:00:00+01:00" }), [], 80);
+  await diary.replace(weighed.id, 1, { ...weighed.session, notes: "Good" });
+  const reps = weighed.session.entries!.flatMap((e) => ("sets" in e ? e.sets : [])).reduce((n, s) => n + Number(s.reps), 0);
+  expect((await diary.analytics({ sports: [], period: "4w" }, ZONE)).totals.load).toBeCloseTo(80 * 0.9 * reps);
+  await diary.add({ id: "r", start: "2026-12-30", entries: [{ exercise: "running/run", sets: [{ distance: 5000, elevation_gain: 20 }] }] });
+  // A sport that is new since then.
+  await diary.add({ id: "s", start: "2026-12-30", sport: "swimming", entries: [{ exercise: "swimming/freestyle", sets: [{ distance: 100, duration: 95, rest: 20 }] }] });
+  expect(await diary.export()).toContain("`core/pull_up` 0.9");
 });
 
 test("the export is valid and complete on its own", async () => {

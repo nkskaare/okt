@@ -1,6 +1,7 @@
 import type { Alias, Dimensions, Log, Pack, Recording, StoredMeasurement, StoredSession } from "./types.ts";
 import { Definitions } from "./definitions.ts";
 import { intervalTable, recordingFile } from "./recordings.ts";
+import { shareOf } from "./load.ts";
 import { flatEntries } from "./sets.ts";
 import { dimensionOf } from "./units.ts";
 import { toYaml } from "./yaml.ts";
@@ -28,6 +29,8 @@ interface Input {
 export function exportDiary({ specVersion, logs, sessions, measurements, recordings, aliases, packs, dimensions, height, now }: Input): string {
   const usedDimensions = new Set<string>();
   const usedPacks = new Map<string, Pack>();
+  /** Of body weight, by exercise. */
+  const shares = new Map<string, number>();
   const logBlocks: string[] = [];
 
   for (const log of logs) {
@@ -63,6 +66,8 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
       for (const s of session.sensors ?? []) usedDimensions.add(s.dimension);
       for (const entry of flatEntries(session.entries)) {
         keep("exercises", entry.exercise);
+        const share = shareOf(entry.exercise, definitions.exercise(entry.exercise));
+        if (share) shares.set(entry.exercise, share);
         if (entry.sets.some((s) => "rest" in s)) usedDimensions.add("time");
         for (const set of entry.sets) for (const v of Object.values(set)) if (typeof v === "object") keep("scales", v.scale);
       }
@@ -111,7 +116,7 @@ ${height === null ? "" : `- The person is ${Math.round(height * 1000) / 10} cm t
 - **\`side: both\`** means the numbers apply to each side.
 - **\`sensors\`** hold what a watch measured over the session.${recordings.length ? " \`average\` and \`max\` are the watch's own. A \`file\` is found under Recordings." : ""}${measurements.length ? "\n- **\`measurements\`** are single readings outside sessions, such as in the morning." : ""}
 - **Exercises** such as \`core/pull_up\` are defined under Definitions, in the pack before the slash. \`packs\` says which version of each pack a log uses, so the same ID can have more fields in one log than in another.
-- **Load** of an exercise with \`bodyweight\` is \`body_mass * bodyweight + added_load\`, with the latest \`body_mass\` under \`measurements\` at or before the session. Without one the load is unknown. For other exercises it is \`load\`.
+- **Load** is \`load\`.${shares.size ? ` For exercises that lift the body it is \`body_mass * share + added_load\`, with the latest \`body_mass\` under \`measurements\` at or before the session. Without one it is unknown. The shares are estimates: ${[...shares].map(([id, share]) => `\`${id}\` ${share}`).join(", ")}.` : ""}
 - **Levels** such as grades are only ordered: they have no size, and differences between them mean nothing. A scale's \`levels\` run from easiest to hardest, and \`roughly\` gives the matching range on another scale.
 ${logBlocks.length > 1 ? "- **Several logs** are one history. A new one starts when a pack gets a new version.\n" : ""}
 Values are always in these units, whatever \`show_as\` says:

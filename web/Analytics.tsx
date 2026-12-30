@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as Plot from "@observablehq/plot";
 import { Plus, SlidersHorizontal } from "lucide-react";
 import type { Analytics, Metric, Sum } from "../src/core/analytics.ts";
+import { shareOf } from "../src/core/load.ts";
 import type { Panel, Period, View } from "../src/core/views.ts";
 import { api, type Overview } from "./api.ts";
 import { Body } from "./Body.tsx";
@@ -237,8 +238,9 @@ function Exercises({ a, panel, onPanel, overview, x }: { a: Analytics; panel: Pa
 
 function Progress({ exercise, metric, overview, x }: { exercise: Followed; metric: Metric; overview: Overview; x: DateAxis }) {
   const [pack, id] = exercise.exercise.split("/") as [string, string];
-  const { bodyweight, family } = overview.latest.find((p) => p.pack === pack)?.exercises?.[id] ?? {};
-  const pace = paceIn((family ?? exercise.exercise).split("/")[0]!);
+  const definition = overview.latest.find((p) => p.pack === pack)?.exercises?.[id];
+  const share = shareOf(exercise.exercise, definition);
+  const pace = paceIn((definition?.family ?? exercise.exercise).split("/")[0]!);
   const y = useMemo(() => {
     const most = Math.max(...metric.points.map((p) => p.value));
     const display = metric.levels ? levelDisplay(metric.levels) : displayOf(metric.dimension, metric.showAs, overview.dimensions, most);
@@ -247,7 +249,7 @@ function Progress({ exercise, metric, overview, x }: { exercise: Followed; metri
   const points = useMemo(() => metric.points.map((p): Point => ({ x: new Date(p.date), y: metric.kind === "pace" ? p.value * pace.share : p.value, label: shortDay(p.date, true), session: p.session })), [metric, pace.share]);
   return (
     <Chart key={`${exercise.exercise} ${metric.id}`} title={<h2>{title(exercise.exercise)}</h2>} name={`${title(exercise.exercise)}, ${metricName(metric)}`}
-      note={`${metric.kind === "pace" ? `${pace.name}. Faster is higher.` : METRIC_NOTES[metric.kind] ?? "Per session."}${metric.field === "load" && bodyweight ? ` The load is ${bodyweight * 100}% of your body weight, plus what you added.` : ""} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
+      note={`${metric.kind === "pace" ? `${pace.name}. Faster is higher.` : METRIC_NOTES[metric.kind] ?? "Per session."}${metric.field === "load" && share ? ` The load is ${share * 100}% of your body weight, plus what you added.` : ""} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
   );
 }
 

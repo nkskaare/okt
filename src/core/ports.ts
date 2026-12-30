@@ -51,8 +51,8 @@ export interface Specification {
   dimensions: Dimensions;
   /** YAML text of every published pack version. */
   packs: string[];
-  /** Kilograms lifted in one set, by the spec's formula. Null if it is not known. */
-  loadOf(exercise: Exercise, set: PerformedSet, bodyMass: number | null): number | null;
+  /** Kilograms lifted in one set, by the spec's formula. `bodyweight` is the share of body weight. Null if it is not known. */
+  loadOf(exercise: Exercise, set: PerformedSet, from: { bodyweight?: number; bodyMass: number | null }): number | null;
   /** Check one YAML file, looking up definitions in the given packs. */
   validate(yaml: string, packs: string[]): Problem[];
 }

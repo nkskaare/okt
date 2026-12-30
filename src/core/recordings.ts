@@ -39,7 +39,8 @@ function exerciseIn({ sport, style, distance, moving, ascent }: Recording, defin
   const [name, { fields }] = found[0]!;
   // Whole metres and seconds. The file keeps the rest.
   const set: PerformedSet = {};
-  for (const [field, value] of Object.entries({ distance, duration: moving, elevation_gain: ascent })) {
+  // Earlier copies of the packs call the ascent elevation_gain.
+  for (const [field, value] of Object.entries({ distance, duration: moving, ascent, elevation_gain: ascent })) {
     if (value !== undefined && field in fields) set[field] = Math.round(value);
   }
   if (style) return { id: null, set, question: `The watch calls this ${style.replaceAll("_", " ")}. Which exercise was it?` };

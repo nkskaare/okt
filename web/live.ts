@@ -3,8 +3,9 @@ import type { Alias, Session } from "../src/core/types.ts";
 import { stampEnd } from "../src/core/sets.ts";
 import { instantIn } from "../src/core/time.ts";
 import { measure, metresBetween, type Point } from "../src/core/track.ts";
-import { api, timeZone } from "./api.ts";
+import { api, Offline, reachable, timeZone, whileReachable } from "./api.ts";
 import { useKept } from "./kept.ts";
+import { dropSound, dropSounds, keepSound, keptSound } from "./sounds.ts";
 
 /** A voice or text message sent into the session. */
 export interface Message {
@@ -24,6 +25,8 @@ export type Location = "off" | "place" | "route";
 export interface Live {
   startedAt: number;
   pausedAt: number | null;
+  /** Over, but not everything said is read yet. */
+  finished?: boolean;
   /** Milliseconds paused so far, without a pause going on now. */
   paused: number;
   location: Location;
@@ -54,6 +57,7 @@ export function useLive() {
   const audio = useRef(new Map<string, Blob>());
   const working = useRef(false);
   const [turn, setTurn] = useState(0);
+  const [offline, setOffline] = useState(false);
   const change = useCallback((patch: (now: Live) => Partial<Live>) => update((now) => now && { ...now, ...patch(now) }), [update]);
   const changeMessage = useCallback((id: string, patch: Partial<Message>) =>
     change((now) => ({ messages: now.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) })), [change]);
@@ -63,27 +67,45 @@ export function useLive() {
     change((now) => (known && !now.session.place ? { session: { ...now.session, place: known.name } } : {}));
   }, [places, change]));
 
+  /** Look for the server until it is back. */
+  const going = live !== null;
+  useEffect(() => {
+    if (!offline || !going) return;
+    const look = () => void reachable().then((yes) => yes && setOffline(false));
+    const timer = setInterval(look, 10_000);
+    addEventListener("online", look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      removeEventListener("online", look);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [offline, going]);
+
   /** One message at a time, in the order they were said. */
   useEffect(() => {
     const message = live?.messages.find((m) => m.status !== "done");
-    if (!live || message?.status !== "waiting" || working.current) return;
+    if (!live || offline || message?.status !== "waiting" || working.current) return;
     working.current = true;
     const stillOn = () => latest.current?.startedAt === live.startedAt;
     void (async () => {
+      if (!(await reachable())) throw new Offline();
       let { text } = message;
       if (!text) {
-        const said = audio.current.get(message.id);
+        const said = audio.current.get(message.id) ?? await keptSound(message.id).catch(() => null);
         if (!said) throw new Error("The sound was lost when the page closed. Say it again.");
-        text = (await api.transcribe(said)).text.trim();
+        text = (await whileReachable(api.transcribe(said))).text.trim();
         if (!text) throw new Error("Nothing was heard. Say it again.");
         changeMessage(message.id, { text });
+        audio.current.delete(message.id);
+        void dropSound(message.id).catch(() => {});
       }
       // Reading takes a while. If a number was corrected by hand meanwhile, read it again with that in place.
       for (;;) {
         if (!stillOn()) return;
         const { session, bodyMass, questions } = latest.current!;
         const asked = [...questions, ...(message.about ? [`This is selected on screen: ${message.about}`] : [])];
-        const draft = await api.interpret([...asked.map((q) => ({ from: "app" as const, text: q })), { from: "user", text }], session);
+        const draft = await whileReachable(api.interpret([...asked.map((q) => ({ from: "app" as const, text: q })), { from: "user", text }], session));
         if (!stillOn()) return;
         if (latest.current!.session !== session) continue;
         if (draft.problems.length) throw new Error(draft.problems.map((p) => p.message).join(" "));
@@ -93,24 +115,34 @@ export function useLive() {
           aliases: [...now.aliases.filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases],
         }));
         changeMessage(message.id, { status: "done" });
-        audio.current.delete(message.id);
         return;
       }
-    })().catch((e: Error) => stillOn() && changeMessage(message.id, { status: "failed", error: e.message }))
+    })().catch((e: Error) => {
+      // Without contact the message just waits. It is sent when the server is back.
+      if (e instanceof Offline) setOffline(true);
+      else if (stillOn()) changeMessage(message.id, { status: "failed", error: e.message });
+    })
       .finally(() => {
         working.current = false;
         setTurn((n) => n + 1);
       });
-  }, [live, turn, latest, change, changeMessage]);
+  }, [live, turn, offline, latest, change, changeMessage]);
 
   const send = useCallback((what: string | Blob, about?: string, at = Date.now()) => {
     const id = crypto.randomUUID?.() ?? String(Date.now() + Math.random());
-    if (typeof what !== "string") audio.current.set(id, what);
+    if (typeof what !== "string") {
+      audio.current.set(id, what);
+      // Without room for it, the sound is still in memory while the page is open.
+      void keepSound(id, what).catch(() => {});
+    }
     change((now) => ({ messages: [...now.messages, { id, at, text: typeof what === "string" ? what : "", about, status: "waiting" }] }));
   }, [change]);
 
   return {
-    live, change, track, send,
+    live, change, track, send, offline,
+    /** Look for the server now. */
+    look: () => void reachable().then((yes) => setOffline(!yes)),
+    lost: () => setOffline(true),
     start: (sport: string, location: Location) => {
       const now = Date.now();
       track.clear();
@@ -120,9 +152,12 @@ export function useLive() {
       });
     },
     pause: () => change((now) => (now.pausedAt ? {} : { pausedAt: Date.now() })),
-    resume: () => change((now) => (now.pausedAt ? { pausedAt: null, paused: now.paused + Date.now() - now.pausedAt } : {})),
+    resume: () => change((now) => (now.pausedAt ? { pausedAt: null, finished: false, paused: now.paused + Date.now() - now.pausedAt } : {})),
     retry: (id: string) => changeMessage(id, { status: "waiting", error: undefined }),
-    drop: (id: string) => change((now) => ({ messages: now.messages.filter((m) => m.id !== id) })),
+    drop: (id: string) => {
+      change((now) => ({ messages: now.messages.filter((m) => m.id !== id) }));
+      void dropSound(id).catch(() => {});
+    },
     undo: () => change((now) => (now.before ? { session: now.before.session, bodyMass: now.before.bodyMass, before: null, questions: [], unsaid: [], messages: now.messages.slice(0, -1) } : {})),
     /** Remember where a place is, so it is filled in next time. */
     end: () => {
@@ -132,6 +167,7 @@ export function useLive() {
       update(null);
       track.clear();
       audio.current.clear();
+      void dropSounds().catch(() => {});
     },
   };
 }

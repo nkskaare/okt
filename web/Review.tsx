@@ -3,7 +3,7 @@ import { Watch } from "lucide-react";
 import type { StoredSession } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
-import { api, type Overview } from "./api.ts";
+import { api, Offline, reachable, type Overview } from "./api.ts";
 import { SessionEditor } from "./Editor.tsx";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
@@ -39,8 +39,15 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
   });
   const save = () => run("Saving", async () => {
     const { session, aliases, bodyMass, stored } = open;
-    if (stored) await api.replace(stored.id, stored.revision, session, aliases, bodyMass);
-    else await api.add(session, aliases, bodyMass);
+    try {
+      // Sending to a sleeping computer hangs instead of failing.
+      if (!(await reachable())) throw new Offline();
+      if (stored) await api.replace(stored.id, stored.revision, session, aliases, bodyMass);
+      else await api.add(session, aliases, bodyMass);
+    } catch (e) {
+      if (e instanceof Offline) throw new Error(`No contact with the server, so this is not saved yet. ${stored ? "Keep this page open" : "It is kept on this phone"}, and save again when the server is back.`);
+      throw e;
+    }
     setOpen(null);
     await onSaved();
   });

@@ -95,6 +95,12 @@ While a session is being recorded, a message that adds one set also notes when i
 
 From these times the app shows how far apart the sets were. That is the rest and the set itself, so it is only called rest when you gave it, or when the next set has a duration.
 
+### Without contact with the server
+
+Messages, voice included, are kept on the phone and sent when the server is back. The app looks for it every ten seconds. You can finish the session meanwhile: it goes on to the summary by itself, or right away with **Finish without waiting**. **Add again** and corrections by hand need no server.
+
+Opening or reloading the page does need the server, so leave the page open.
+
 ### Location
 
 Chosen when you start a session, and remembered for each sport:

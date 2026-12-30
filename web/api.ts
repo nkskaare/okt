@@ -21,6 +21,29 @@ export interface Overview {
   changedPacks: string[];
 }
 
+/** The server did not answer: it is off, asleep, or the phone has no connection. */
+export class Offline extends Error {
+  constructor() {
+    super("No contact with the server. Check that the computer is awake and your phone is online.");
+  }
+}
+
+/** Whether the server answers, within a few seconds. */
+export const reachable = () => fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
+
+/** Gives up on slow work once the server is gone. A sleeping computer does not close the connection. */
+export function whileReachable<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setInterval>;
+  let misses = 0;
+  const gone = new Promise<never>((_, reject) => {
+    timer = setInterval(async () => {
+      misses = (await reachable()) ? 0 : misses + 1;
+      if (misses >= 2) reject(new Offline());
+    }, 10_000);
+  });
+  return Promise.race([work, gone]).finally(() => clearInterval(timer));
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
@@ -30,10 +53,12 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
         : body !== undefined && { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
     });
   } catch {
-    throw new Error("Could not reach the server.");
+    throw new Offline();
   }
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
+  // The app always answers in JSON. Anything else is from a proxy in front of it, such as Tailscale.
+  if ([502, 503, 504].includes(response.status) && !data?.error) throw new Offline();
   if (!response.ok) throw new Error(data?.error ?? `The server answered ${response.status}.`);
   return data as T;
 }

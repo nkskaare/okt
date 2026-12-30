@@ -6,7 +6,7 @@ import { addAgain, isBlank, lastEnd, sinceLast } from "../src/core/sets.ts";
 import { instantIn } from "../src/core/time.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { toGpx } from "../src/core/track.ts";
-import { api, timeZone, type Overview } from "./api.ts";
+import { Offline, reachable, timeZone, type Overview } from "./api.ts";
 import { AddExercise, replaceAt, ValueInput, withKey } from "./Editor.tsx";
 import { activeMs, type LiveSession, type Location } from "./live.ts";
 import type { Run } from "./Logs.tsx";
@@ -155,20 +155,41 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
   const { distance, moving } = track;
   const lost = live.location === "route" ? activeMs(live, now) / 1000 - moving : 0;
 
+  const unread = messages.filter((m) => m.status !== "done");
+  /** What is not read yet comes along as words, to add by hand. */
   const finish = (withRoute: boolean) => run("Finishing", async () => {
     const end = live.pausedAt ?? Date.now();
     let done: Open = {
       session: { ...session, duration: Math.round((end - live.startedAt) / 1000) },
-      bodyMass: live.bodyMass, questions, aliases: live.aliases, unsaid: live.unsaid, problems: [], said: messages.map((m) => ({ from: "user", text: m.text })),
+      bodyMass: live.bodyMass, questions, aliases: live.aliases, unsaid: live.unsaid, problems: [], said: messages.filter((m) => m.text).map((m) => ({ from: "user", text: m.text })),
     };
+    if (unread.length) done.questions = [...questions, ...unread.map((m) => (m.text ? `This was not read: “${m.text}” Send it again below, or add it by hand.` : "A voice message was not written down. What did it say?"))];
     if (withRoute && live.location === "route" && track.segments.flat().length > 1) {
-      setRouteFailed(true);
-      done = await addFile(done, new File([toGpx(track.segments, session.sport)], "route.gpx"));
+      try {
+        // Sending to a sleeping computer hangs instead of failing.
+        if (!(await reachable())) throw new Offline();
+        done = await addFile(done, new File([toGpx(track.segments, session.sport)], "route.gpx"));
+      } catch (e) {
+        if (e instanceof Offline) return recording.lost();
+        setRouteFailed(true);
+        change(() => ({ finished: false }));
+        throw e;
+      }
       if (lost > 60) done.questions = [...done.questions, `The GPS was off for about ${Math.round(lost / 60)} min, so the distance is too short. What was it?`];
     }
     setOpen(done);
     recording.end();
   });
+  // Goes on by itself once everything is read and the server is there.
+  const ready = live.finished && !unread.length && !recording.offline && !busy;
+  useEffect(() => {
+    if (ready) void finish(true);
+  }, [ready]);
+  const finishWithout = () => {
+    const sounds = unread.filter((m) => !m.text).length;
+    const lose = [sounds > 0 && `${sounds === 1 ? "a voice message" : `${sounds} voice messages`} that nobody has written down`, track.segments.flat().length > 1 && live.location === "route" && "the route"].filter(Boolean).join(" and ");
+    if (!lose || confirm(`This throws away ${lose}. Finish anyway?`)) void finish(false);
+  };
 
   return (
     <main className="mx-auto flex min-h-[calc(100dvh-2.75rem)] max-w-184 flex-col">
@@ -178,7 +199,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
           {live.pausedAt ? (
             <>
               <IconButton icon={Play} label="Resume" onClick={recording.resume} />
-              <IconButton icon={Square} label="Finish session" className="text-error [&_svg]:fill-current" disabled={!!busy || waiting > 0 || failed !== undefined} onClick={() => void finish(true)} />
+              <IconButton icon={Square} label="Finish session" className="text-error [&_svg]:fill-current" disabled={!!busy || live.finished} onClick={() => change(() => ({ finished: true }))} />
             </>
           ) : <IconButton icon={Pause} label="Pause or finish" onClick={recording.pause} />}
         </div>
@@ -188,7 +209,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
         </label>
         {routeFailed && !busy && <button onClick={() => void finish(false)}>Finish without the route</button>}
         <dl className="grid grid-cols-3 gap-4">
-          <div><dt className="text-xs text-muted">{live.pausedAt ? "Paused" : "Time"}</dt><dd className="text-[1.75rem] leading-9 font-medium">{clock(activeMs(live, now))}</dd></div>
+          <div><dt className="text-xs text-muted">{live.pausedAt && !live.finished ? "Paused" : "Time"}</dt><dd className="text-[1.75rem] leading-9 font-medium">{clock(activeMs(live, now))}</dd></div>
           {live.location === "route" ? (
             <>
               <div><dt className="text-xs text-muted">Distance, km</dt><dd className="text-[1.75rem] leading-9 font-medium">{track.last ? (distance / 1000).toFixed(2) : "–"}</dd></div>
@@ -251,8 +272,16 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
         )}
         {!selected && !voice.levels && (
           <div aria-live="polite" className="empty:hidden">
-            {last && <p className="text-xl leading-[1.6rem] font-medium wrap-anywhere">{last.text ? `“${last.text}”` : "Writing it down…"}</p>}
-            {waiting > 0 && !failed && <p className={hint}>{waiting > 1 ? `Reading ${waiting} messages…` : "Reading…"}</p>}
+            {last && <p className="text-xl leading-[1.6rem] font-medium wrap-anywhere">{last.text ? `“${last.text}”` : recording.offline ? "Voice message" : last.status === "failed" ? "" : "Writing it down…"}</p>}
+            {live.finished && <p className="font-semibold">The session is finished.</p>}
+            {recording.offline && (
+              <div className="flex items-center justify-between gap-4">
+                <p className={hint} role="status">No contact with the server. {live.finished ? "Everything is kept on this phone, and goes on by itself when the server is back." : waiting ? `${waiting === 1 ? "Your message is" : `${waiting} messages are`} kept, and sent when it is back. Just carry on.` : "Just carry on."}</p>
+                <button className="shrink-0" onClick={recording.look}>Try now</button>
+              </div>
+            )}
+            {live.finished && (recording.offline || failed) && <button className={cx(quiet, "px-0")} disabled={!!busy} onClick={finishWithout}>Finish without waiting</button>}
+            {waiting > 0 && !failed && !recording.offline && <p className={hint}>{waiting > 1 ? `Reading ${waiting} messages…` : "Reading…"}</p>}
             {failed && (
               <div className="flex flex-wrap gap-2"><p className={cx(error, "basis-full")} role="alert">{failed !== last && failed.text ? `“${failed.text}”: ` : ""}{failed.error}</p>
                 <button onClick={() => recording.retry(failed.id)}>Try again</button><button onClick={() => recording.drop(failed.id)}>Drop message</button></div>
@@ -263,7 +292,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
         )}
         {voiceError && <p className={error} role="alert">{voiceError}</p>}
 
-        {overview.model && (voice.levels ? (
+        {overview.model && !live.finished && (voice.levels ? (
           <>
             <Meter levels={voice.levels} />
             <div className="grid min-h-20 grid-cols-[1fr_auto_1fr] place-items-center">

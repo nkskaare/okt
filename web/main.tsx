@@ -108,7 +108,7 @@ function App() {
           <a className="grid size-11 place-items-center text-muted aria-[current=page]:text-accent" href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
         </div>
       </header>
-      {error && <p className={cx(errorText, "mx-auto max-w-184 px-4 pt-4")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
+      {error && <p className={cx(errorText, "sticky top-11 z-10 mx-auto max-w-184 bg-background px-4 py-3")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
       {!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} reload={reload} />
         : page === "analytics" ? <Suspense><AnalyticsPage overview={overview} run={run} /></Suspense>

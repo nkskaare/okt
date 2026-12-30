@@ -72,6 +72,11 @@ describe("words to a draft", () => {
     expect((await diary.interpret(say("fem pull-ups"), ZONE)).unsaid).toEqual([]);
   });
 
+  test("a sensor without a reading is ignored", async () => {
+    const { diary } = setup([answer({ sensors: [{ dimension: "heart_rate", average: "", max: "", source: "" }] })]);
+    expect((await diary.interpret(say("hello"), ZONE)).session).toEqual({ id: "draft", start: "2026-12-30" });
+  });
+
   test("invented words do not end up in heard", async () => {
     const { diary } = setup([answer({ entries: [entry("core/pull_up", [{}], { heard: "10 strict pull-ups" })] })]);
     const { session } = await diary.interpret(say("Some pull-ups"), ZONE);

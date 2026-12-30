@@ -19,6 +19,7 @@ const env = z.object({
   LLM_MODEL: optional,
   LLM_BASE_URL: optional,
   LLM_API_KEY: optional,
+  LLM_REASONING_EFFORT: optional,
   TRANSCRIBE_BASE_URL: optional,
   TRANSCRIBE_MODEL: optional,
   TRANSCRIBE_API_KEY: optional,
@@ -28,7 +29,7 @@ function languageModel(): LanguageModel | null {
   if (env.LLM_PROVIDER === "none") return null;
   if (env.LLM_PROVIDER === "anthropic") return anthropicModel(env.LLM_MODEL ?? "claude-opus-5-6");
   if (!env.LLM_BASE_URL || !env.LLM_MODEL) throw new Error("LLM_PROVIDER=openai-compatible needs LLM_BASE_URL and LLM_MODEL");
-  return openAiCompatibleModel({ baseUrl: env.LLM_BASE_URL, model: env.LLM_MODEL, apiKey: env.LLM_API_KEY });
+  return openAiCompatibleModel({ baseUrl: env.LLM_BASE_URL, model: env.LLM_MODEL, apiKey: env.LLM_API_KEY, reasoningEffort: env.LLM_REASONING_EFFORT });
 }
 
 function transcriber(): Transcriber | null {

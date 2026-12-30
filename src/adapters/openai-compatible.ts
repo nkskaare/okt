@@ -32,12 +32,14 @@ async function post({ baseUrl, model, apiKey }: Endpoint, path: string, body: Fo
   }
 }
 
-export function openAiCompatibleModel(endpoint: Endpoint): LanguageModel {
+/** `reasoningEffort` is sent only when set, since not every server knows it. */
+export function openAiCompatibleModel(endpoint: Endpoint & { reasoningEffort?: string }): LanguageModel {
   return {
     name: endpoint.model,
     async complete({ system, user, schema }) {
       const answer = await post(endpoint, "/chat/completions", JSON.stringify({
         model: endpoint.model,
+        ...(endpoint.reasoningEffort && { reasoning_effort: endpoint.reasoningEffort }),
         messages: [{ role: "system", content: system }, { role: "user", content: user }],
         response_format: { type: "json_schema", json_schema: { name: "training", strict: true, schema } },
       }));

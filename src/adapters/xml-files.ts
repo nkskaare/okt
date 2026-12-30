@@ -1,5 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { UnreadableFile, type RecordingReader } from "../core/ports.ts";
+import { measure, type Point } from "../core/track.ts";
+import type { Recording } from "../core/types.ts";
 import { columns, known, sportOf, type Sample } from "./samples.ts";
 
 const parser = new XMLParser({
@@ -8,7 +10,7 @@ const parser = new XMLParser({
 });
 const number = (value: unknown) => (value === undefined || value === "" ? undefined : Number(value));
 
-/** GPX and TCX. Neither says what to call a treadmill, and GPX has no totals. */
+/** GPX and TCX. GPX has no totals, so its distance is measured along the positions. */
 export const xmlFiles = (): RecordingReader => ({
   async read(file) {
     const head = new TextDecoder().decode(file.subarray(0, 2000));
@@ -27,14 +29,21 @@ export const xmlFiles = (): RecordingReader => ({
 
 function readGpx(gpx: any) {
   const tracks: any[] = gpx?.trk ?? [];
-  const samples = columns(tracks.flatMap((t) => t.trkseg ?? []).flatMap((s: any) => s.trkpt ?? []).map((p: any): Sample => {
+  const segments: any[][] = tracks.flatMap((t) => t.trkseg ?? []).map((s: any) => s.trkpt ?? []);
+  const samples = columns(segments.flat().map((p: any): Sample => {
     const extra = p.extensions ?? {};
     return {
       at: new Date(p.time),
       ...known({ elevation: number(p.ele), heart_rate: number(extra.TrackPointExtension?.hr ?? extra.hr), power: number(extra.power ?? extra.PowerInWatts), speed: number(extra.TrackPointExtension?.speed) }),
     };
   }));
-  return samples && { format: "gpx", ...known({ sport: tracks.length === 1 ? sportOf(tracks[0].type) : undefined }), summary: {}, ...samples };
+  const { distance, moving } = measure(segments.map((s) => s.map((p): Point => ({ at: Date.parse(p.time), lat: Number(p["@lat"]), lon: Number(p["@lon"]) }))));
+  return samples && {
+    format: "gpx",
+    ...known({ source: gpx["@creator"] === "okt-phone" ? "phone" : undefined, sport: tracks.length === 1 ? sportOf(tracks[0].type) : undefined, distance: distance || undefined, moving: moving || undefined }),
+    summary: {},
+    ...samples,
+  };
 }
 
 function readTcx(tcx: any) {
@@ -56,7 +65,7 @@ function readTcx(tcx: any) {
   return {
     format: "tcx",
     ...known({ sport: sportOf(activity["@Sport"]), distance: total(each((l) => l.DistanceMeters)), moving: total(each((l) => l.TotalTimeSeconds)) }),
-    summary: Object.keys(pulse).length ? { heart_rate: pulse } : {},
+    summary: (Object.keys(pulse).length ? { heart_rate: pulse } : {}) as Recording["summary"],
     ...samples,
   };
 }

@@ -1,4 +1,4 @@
-import type { Dimensions, Exercise, PerformedSet, Sensor, Value } from "../src/core/types.ts";
+import type { Dimensions, Exercise, Field, PerformedSet, Sensor, Value } from "../src/core/types.ts";
 import { dimensionOf, formatAmount } from "../src/core/units.ts";
 
 export const words = (id: string) => id.split("/").at(-1)!.replaceAll("_", " ");
@@ -7,7 +7,7 @@ export const title = (id: string) => words(id).replace(/^./, (c) => c.toUpperCas
 /** Fields whose value says enough without the name. */
 const SELF_EXPLAINING = new Set(["load", "duration", "distance", "grade", "result"]);
 
-function showValue(field: string, value: Value, exercise: Exercise | undefined, dimensions: Dimensions): string {
+function describe(field: string, value: Value, exercise: Exercise | undefined, dimensions: Dimensions): string {
   if (field === "side") return value === "both" ? "each side" : String(value);
   const spec = exercise?.fields[field];
   if (typeof value === "object") return value.level;
@@ -18,11 +18,24 @@ function showValue(field: string, value: Value, exercise: Exercise | undefined, 
   return SELF_EXPLAINING.has(field) ? amount : `${words(field)} ${amount}`;
 }
 
+/** A value without its unit, for tables that have it in the heading. */
+export function showValue(value: Value, spec: Field | undefined, dimensions: Dimensions): string {
+  if (typeof value === "object") return value.level;
+  return typeof value === "string" || !spec ? String(value) : formatAmount(value, dimensionOf(spec), typeof spec === "object" ? spec.show_as : undefined, dimensions).text;
+}
+export function unitName(spec: Field | undefined, dimensions: Dimensions): string {
+  if (!spec) return "";
+  const showAs = typeof spec === "object" ? spec.show_as : undefined;
+  if (dimensionOf(spec) === "time" && !showAs) return "min:s";
+  const unit = showAs ?? Object.keys(dimensions[dimensionOf(spec)]?.units ?? {})[0] ?? "";
+  return unit === "per_min" ? "/min" : unit;
+}
+
 /** Sets as short text, with equal neighbours counted: "2 × 10 reps · 35 kg". */
 export function showSets(sets: PerformedSet[], exercise: Exercise | undefined, dimensions: Dimensions): string[] {
   const lines: { text: string; times: number }[] = [];
   for (const set of sets) {
-    const text = Object.entries(set).map(([f, v]) => showValue(f, v, exercise, dimensions)).join(" · ");
+    const text = Object.entries(set).map(([f, v]) => describe(f, v, exercise, dimensions)).join(" · ");
     const last = lines.at(-1);
     if (last?.text === text) last.times++;
     else lines.push({ text, times: 1 });

@@ -10,13 +10,16 @@ Status: early prototype.
 
 ## How it works
 
-1. You type, dictate or record what you did.
-2. An AI turns that into a draft, and asks about anything vague, such as "a handful".
-3. You check the draft and correct it. Numbers that were not in your words are pointed out.
-4. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
-5. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.
+1. Press **Start** when you begin. The session keeps the time, and the place or the route if you want.
+2. Send voice messages along the way, such as "squats, five at eighty" and then "same again". Typing works too.
+3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Tap a number to correct it.
+4. **Finish session** shows everything for a last check. Numbers that were not in your words are pointed out.
+5. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
+6. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.
 
-Everything can also be filled in by hand, without any AI.
+A session that is already over can be described in one go, read from a watch file or filled in by hand. Everything also works without any AI.
+
+A session going on is kept in the browser, so it survives closing the page, but not clearing the browser's data. It reaches the server when you save it.
 
 ## Run it
 
@@ -63,13 +66,37 @@ Keys are only read from the server's environment. They are never typed into the 
 
 ### Speech
 
-Keyboard dictation and tools such as Wispr Flow type straight into the text box, so they need no setup. To get a **Record** button instead, point `TRANSCRIBE_BASE_URL` and `TRANSCRIBE_MODEL` at any server with an OpenAI-style `/audio/transcriptions`, local or remote. Browsers only allow the microphone over HTTPS or on localhost.
+The **Speak** button needs a server that turns speech into text. One is bundled, and keeps your voice on your machine. Uncomment its two lines in `.env`, start it, and download a model once:
+
+```bash
+docker compose --profile speech up -d --build
+```
+
+```bash
+docker compose exec speech curl -X POST http://localhost:8000/v1/models/Systran/faster-whisper-small
+```
+
+Any other server with an OpenAI-style `/audio/transcriptions` works too. Browsers only allow the microphone over HTTPS or on localhost.
+
+Keyboard dictation and tools such as Wispr Flow type straight into the text box, so they need none of this.
+
+### Location
+
+Chosen when you start a session, and remembered for each sport:
+
+| | What it does |
+|---|---|
+| Off | Nothing |
+| Place | Finds you once, and fills in the place if you have named it before. Where your places are stays in the browser |
+| Route | Records distance, speed and elevation, and stores them as a GPX file with the session |
+
+Browsers stop the GPS when the screen locks or another app is open. The app keeps the screen on, leaves holes out of the distance, and asks you when some of the route is missing. For long sessions outdoors, a watch file is better. Heart rate and steps are not available to a web page, so they also need a watch file.
 
 ### Watches and other sensors
 
 **Add watch file** takes FIT, GPX and TCX, also inside a ZIP or gzip. FIT is the best choice, since it has what the watch itself worked out. In Garmin Connect on the web, open the activity and choose **Export Original**.
 
-A file can start a session or be added to one you described, as long as both are on the same day. It gives heart rate, power, speed and elevation. For running and cross-country skiing it also fills in distance and time. No AI is involved, and none is sent the samples. Positions are never read, but they stay in the stored file.
+A file can start a session or be added to one you described, as long as both are on the same day. It gives heart rate, power, speed and elevation. For running and cross-country skiing it also fills in distance and time. No AI is involved, and none is sent the samples. Positions are used only to measure a GPX file, which has no distance of its own, but they stay in the stored file.
 
 Single readings, such as morning heart rate variability or body weight, are under **Readings**. Other programs, such as a phone shortcut, can send them too:
 
@@ -88,6 +115,10 @@ tailscale serve --bg 3000
 ```
 
 If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
+
+### Themes
+
+Under **Logs**, open **Theme** to choose one, or to make your own from eight colours. A theme can be copied and pasted as text. It is kept in the browser, so each device can have its own.
 
 ## Your data
 
@@ -157,7 +188,7 @@ src/core/      What the app does. Knows no database, web server or AI vendor
 src/adapters/  One file per outside thing: MongoDB, Claude, OpenAI-style servers, watch files, the spec
 src/http.ts    The web API
 src/main.ts    Chooses the adapters from the environment
-web/           The app in the browser
+web/           The app in the browser. Colours are only in themes.ts
 ```
 
 To add a kind of watch file, implement `RecordingReader` and list it in `src/adapters/recording-files.ts`. To add an AI model, a transcription service or another database, implement its port from `src/core/ports.ts` in a new file in `src/adapters/`, and choose it in `src/main.ts`.

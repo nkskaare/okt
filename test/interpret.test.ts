@@ -116,3 +116,9 @@ describe("words to a draft", () => {
     expect(user).toContain("Wednesday 2026-12-30");
   });
 });
+
+test("the sport and place of a session being recorded are kept", async () => {
+  const { diary } = setup([answer({ entries: [entry("core/pull_up", [{ reps: "8" }])] })]);
+  const current = { id: "draft", start: "2026-12-30T17:30:12+01:00", sport: "strength", place: "my gym" };
+  expect((await diary.interpret(say("8 pull-ups"), ZONE, current)).session).toMatchObject(current);
+});

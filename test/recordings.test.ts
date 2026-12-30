@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { parse } from "yaml";
 import { recordingFiles } from "../src/adapters/recording-files.ts";
 import { createApp } from "../src/http.ts";
+import { measure, metresBetween, toGpx } from "../src/core/track.ts";
 import { answer, NOW, say, setup, spec, ZONE } from "./helpers.ts";
 
 // Made with Garmin's own encoder: 10 min at 120 bpm, a 2 min pause, 10 min at 160 bpm.
@@ -30,10 +31,27 @@ test("FIT", async () => {
 });
 
 test("GPX and TCX", async () => {
-  expect(await read(GPX)).toMatchObject({ format: "gpx", sport: "x_country_skiing", times: [0, 90], series: { heart_rate: [130, null], elevation: [400.5, 410] }, summary: {} });
+  expect(await read(GPX)).toMatchObject({ format: "gpx", sport: "x_country_skiing", times: [0, 90], moving: 90, series: { heart_rate: [130, null], elevation: [400.5, 410] }, summary: {} });
   // Two laps have two averages, and neither is the average of the whole.
   expect(await read(TCX)).toMatchObject({ format: "tcx", sport: "running", distance: 400.8, moving: 120, series: { heart_rate: [130, 150], power: [210, 210] } });
   expect((await read(TCX))!.summary).toEqual({ heart_rate: { max: 155 } });
+});
+
+test("a phone's track", async () => {
+  const at = Date.parse("2026-12-29T09:00:00Z");
+  // A degree of latitude is about 111 km, so this is 11.1 m a second for a minute.
+  const run = (from: number) => Array.from({ length: 61 }, (_, i) => ({ at: at + (from + i) * 1000, lat: 60 + (from + i) * 0.0001, lon: 10, ele: 5, speed: 11.1 }));
+  const segments = [run(0), run(600)];
+  expect(metresBetween({ lat: 60, lon: 10 }, { lat: 61, lon: 10 })).toBeCloseTo(111_195, 0);
+  const measured = measure(segments);
+  expect(measured.moving).toBe(120);
+  expect(measured.distance).toBeCloseTo(1334.3, 0);
+  // Standing still, with a position that wanders a metre or two.
+  expect(measure([Array.from({ length: 600 }, (_, i) => ({ at: at + i * 1000, lat: 60 + (i % 3) * 0.00001, lon: 10 }))]).distance).toBe(0);
+
+  const read = (await recordingFiles().read(text(toGpx(segments, "running"))))!.recording;
+  expect(read).toMatchObject({ source: "phone", sport: "running", ...measured });
+  expect(read.series.speed![0]).toBe(11.1);
 });
 
 test("packed, unknown and damaged files", async () => {

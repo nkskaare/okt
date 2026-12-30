@@ -1,0 +1,273 @@
+import { useEffect, useRef, useState } from "react";
+import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
+import type { Definitions } from "../src/core/definitions.ts";
+import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
+import { toGpx } from "../src/core/track.ts";
+import { api, type Overview } from "./api.ts";
+import { AddExercise, replaceAt, ValueInput, withKey } from "./Editor.tsx";
+import { activeMs, type LiveSession, type Location } from "./live.ts";
+import type { Run } from "./Logs.tsx";
+import { useKept } from "./kept.ts";
+import { Meter, MessageBox } from "./MessageBox.tsx";
+import { addFile, FileButton, interpret, type Open } from "./Review.tsx";
+import { showValue, title, unitName, words } from "./show.ts";
+import { useVoice } from "./voice.ts";
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${s >= 3600 ? `${Math.floor(s / 3600)}:` : ""}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+};
+export function useNow(running: boolean) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [running]);
+  return now;
+}
+export const Clock = ({ recording: { live } }: { recording: LiveSession }) => {
+  const now = useNow(live !== null && !live.pausedAt);
+  return live && <span className={live.pausedAt ? "clock" : "clock on"}>{live.pausedAt ? "Paused" : "Recording"} {clock(activeMs(live, now))}</span>;
+};
+
+const LOCATIONS: [Location, string, string][] = [
+  ["off", "Off", "The phone's location is not used."],
+  ["place", "Place", "Finds you once, to fill in a place you have named before."],
+  ["route", "Route", "Records distance, speed and elevation. Keep this page open: browsers stop the GPS when the screen locks."],
+];
+
+/** Start a session, or log one that is over. */
+export function Start({ recording, overview, busy, run, setOpen }: { recording: LiveSession; overview: Overview; busy: string; run: Run; setOpen(open: Open): void }) {
+  const [sport, setSport] = useKept("sport", "strength");
+  const [locations, setLocations] = useKept<Record<string, Location>>("locations", {});
+  const [text, setText] = useKept("text", "");
+  const location = locations[sport] ?? "off";
+  const sports = ["strength", ...overview.packs.map((p) => p.pack).filter((p, i, all) => !["my", "core"].includes(p) && all.indexOf(p) === i)];
+  return (
+    <main className="start">
+      <section>
+        <h1>New session</h1>
+        <label className="field"><span>Sport</span>
+          <input list="sports" value={sport} onChange={(e) => setSport(e.target.value)} />
+          <datalist id="sports">{sports.map((s) => <option key={s} value={s} />)}</datalist>
+        </label>
+        <fieldset className="field"><legend>Location</legend>
+          <div className="segments">
+            {LOCATIONS.map(([value, label]) => (
+              <label key={value}><input type="radio" name="location" checked={location === value} onChange={() => setLocations({ ...locations, [sport]: value })} />{label}</label>
+            ))}
+          </div>
+          <p className="hint">{LOCATIONS.find(([value]) => value === location)![2]}</p>
+        </fieldset>
+        <button className="primary large" onClick={() => recording.start(sport.trim(), location)}>Start</button>
+      </section>
+      <section>
+        <h2>Already done?</h2>
+        {overview.model && (
+          <MessageBox text={text} setText={setText} busy={busy} run={run} canRecord={overview.transcriber !== null} placeholder="Leg extensions, 35 kilos, 10 reps, 2 sets"
+            onText={(said) => void run("Reading", async () => { setOpen(await interpret(null, said)); setText(""); })} />
+        )}
+        <div className="actions">
+          <FileButton busy={busy} onFile={(file) => void run("Reading file", async () => setOpen(await addFile(null, file)))} />
+          <button disabled={!!busy} onClick={() => setOpen({ session: { id: "draft", start: new Intl.DateTimeFormat("sv-SE").format(new Date()) }, questions: [], aliases: [], problems: [], unsaid: [], said: [] })}>Fill in by hand</button>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/** Which value is open for correction. The path goes through supersets. */
+interface Selected {
+  path: number[];
+  set: number;
+  field: string;
+  original: Value | undefined;
+}
+const flatten = (entries: Entry[], path: number[] = []): { entry: ExerciseEntry; path: number[] }[] =>
+  entries.flatMap((e, i) => ("group" in e ? flatten(e.group, [...path, i]) : [{ entry: e, path: [...path, i] }]));
+function changeEntry(entries: Entry[], [i, ...rest]: number[], change: (entry: ExerciseEntry) => ExerciseEntry | null): Entry[] {
+  const entry = entries[i!]!;
+  if (!("group" in entry)) return replaceAt(entries, i!, change(entry));
+  const group = changeEntry(entry.group, rest, change);
+  return replaceAt(entries, i!, group.length ? { group } : null);
+}
+
+/** The session going on now. */
+export function LiveScreen({ recording, overview, definitions, busy, run, setOpen, places }: {
+  recording: LiveSession; overview: Overview; definitions: Definitions; busy: string; run: Run; setOpen(open: Open): void; places: string[];
+}) {
+  const { change, track, send } = recording;
+  const live = recording.live!;
+  const { session, messages, questions } = live;
+  const { dimensions } = overview;
+  const now = useNow(!live.pausedAt);
+  const [selected, setSelected] = useState<Selected | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [text, setText] = useState("");
+  const [voiceError, setVoiceError] = useState("");
+  const [routeFailed, setRouteFailed] = useState(false);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  const all = flatten(session.entries ?? []);
+  const entry = selected && all.find((e) => e.path.join() === selected.path.join())?.entry;
+  const set = selected && entry?.sets[selected.set];
+  const about = selected && set ? `${title(entry.exercise)}, set ${selected.set + 1}, ${words(selected.field)}` : undefined;
+  const voice = useVoice((audio) => { setVoiceError(""); send(audio, about); setSelected(null); }, setVoiceError);
+  const sets = all.reduce((n, e) => n + e.entry.sets.length, 0);
+  useEffect(() => void bottom.current?.scrollIntoView({ block: "end" }), [sets]);
+
+  // Undo is about the last message, so it ends when something is corrected by hand.
+  const edit = (next: Session) => change(() => ({ session: next, before: null }));
+  const setEntries = (entries: Entry[]) => edit(withKey(session, "entries", entries.length ? entries : undefined));
+  const setSets = (path: number[], next: (sets: PerformedSet[]) => PerformedSet[]) =>
+    setEntries(changeEntry(session.entries!, path, (e) => { const s = next(e.sets); return s.length ? { ...e, sets: s } : null; }));
+  const setValue = (value: Value | undefined) => setSets(selected!.path, (s) => replaceAt(s, selected!.set, withKey(s[selected!.set]!, selected!.field, value)));
+
+  const last = messages.at(-1);
+  const waiting = messages.filter((m) => m.status === "waiting").length;
+  const failed = messages.find((m) => m.status === "failed");
+  const { distance, moving } = track;
+  const lost = live.location === "route" ? activeMs(live, now) / 1000 - moving : 0;
+
+  const finish = (withRoute: boolean) => run("Finishing", async () => {
+    const end = live.pausedAt ?? Date.now();
+    let done: Open = {
+      session: { ...session, duration: Math.round((end - live.startedAt) / 1000) },
+      questions, aliases: live.aliases, unsaid: live.unsaid, problems: [], said: messages.map((m) => ({ from: "user", text: m.text })),
+    };
+    if (withRoute && live.location === "route" && track.segments.flat().length > 1) {
+      setRouteFailed(true);
+      done = await addFile(done, new File([toGpx(track.segments, session.sport)], "route.gpx"));
+      if (lost > 60) done.questions = [...done.questions, `The GPS was off for about ${Math.round(lost / 60)} min, so the distance is too short. What was it?`];
+    }
+    setOpen(done);
+    recording.end();
+  });
+
+  return (
+    <main className="live">
+      <div className="live-log">
+        <div className="live-top">
+          <span>{session.sport ? title(session.sport) : "Session"}</span>
+          <input list="places" aria-label="Place" placeholder="Place" value={session.place ?? ""} onChange={(e) => edit(withKey(session, "place", e.target.value))} />
+          <datalist id="places">{places.map((p) => <option key={p} value={p} />)}</datalist>
+        </div>
+        <dl className="metrics">
+          <div><dt>{live.pausedAt ? "Paused" : "Time"}</dt><dd>{clock(activeMs(live, now))}</dd></div>
+          {live.location === "route" ? (
+            <>
+              <div><dt>Distance, km</dt><dd>{track.last ? (distance / 1000).toFixed(2) : "–"}</dd></div>
+              <div><dt>Average, min/km</dt><dd>{distance > 50 ? clock((moving / distance) * 1000 * 1000) : "–"}</dd></div>
+            </>
+          ) : (
+            <>
+              <div><dt>Last message</dt><dd>{last ? clock(now - last.at) : "–"}</dd></div>
+              <div><dt>Sets</dt><dd>{sets}</dd></div>
+            </>
+          )}
+        </dl>
+        {live.location === "route" && !track.last && !track.error && <p className="hint">Waiting for the GPS.</p>}
+        {track.error && <p className="error" role="alert">{track.error}</p>}
+
+        {all.map(({ entry: e, path }) => {
+          const fields = definitions.exercise(e.exercise)?.fields ?? {};
+          const used = Object.keys(fields).filter((f) => e.sets.some((s) => f in s));
+          const shown = [...(used.length ? used : Object.keys(fields).slice(0, 2)), ...(e.sets.some((s) => "side" in s) ? ["side"] : [])];
+          const name = title(e.exercise);
+          return (
+            <table className="live-sets" key={path.join()}>
+              <thead><tr><th scope="col">{name}{path.length > 1 && <small> superset</small>}</th>{shown.map((f) => <th scope="col" key={f}>{words(f)} <small>{unitName(fields[f], dimensions)}</small></th>)}</tr></thead>
+              <tbody>{e.sets.map((s, i) => (
+                <tr key={i}>
+                  <th scope="row">{i + 1}</th>
+                  {shown.map((f) => {
+                    const on = selected?.path.join() === path.join() && selected.set === i && selected.field === f;
+                    const missing = !Object.keys(s).length && f === shown[0];
+                    const value = s[f] === undefined ? (missing ? "?" : "–") : showValue(s[f], fields[f], dimensions);
+                    return (
+                      <td key={f}><button className={missing ? "missing" : ""} aria-pressed={on} aria-label={`${name}, set ${i + 1}, ${words(f)}: ${s[f] === undefined ? "unknown" : value}`}
+                        onClick={() => setSelected(on ? null : { path, set: i, field: f, original: s[f] })}>{value}</button></td>
+                    );
+                  })}
+                </tr>
+              ))}</tbody>
+            </table>
+          );
+        })}
+        {!all.length && <p className="empty">{live.location === "route" ? "Say anything worth noting, such as intervals or how it feels." : "Say each set when it is done, or everything at once."}</p>}
+        <AddExercise definitions={definitions} onAdd={(exercise) => setEntries([...(session.entries ?? []), { exercise, sets: [{}] }])} />
+        <div ref={bottom} />
+      </div>
+
+      <section className="live-panel" aria-label="Message">
+        {selected && set && entry && (
+          <Correct name={about!} heard={entry.heard} value={set[selected.field]} field={selected.field} definitions={definitions} exercise={entry.exercise} dimensions={dimensions}
+            onChange={setValue} onUndo={() => setValue(selected.original)} onClose={() => setSelected(null)}
+            onDelete={() => { setSets(selected.path, (s) => replaceAt(s, selected.set, null)); setSelected(null); }} />
+        )}
+        {!selected && !voice.levels && (
+          <div aria-live="polite">
+            {last && <p className="said">{last.text ? `“${last.text}”` : "Writing it down…"}</p>}
+            {waiting > 0 && !failed && <p className="hint">{waiting > 1 ? `Reading ${waiting} messages…` : "Reading…"}</p>}
+            {failed && (
+              <div className="failed"><p className="error" role="alert">{failed !== last && failed.text ? `“${failed.text}”: ` : ""}{failed.error}</p>
+                <button onClick={() => recording.retry(failed.id)}>Try again</button><button onClick={() => recording.drop(failed.id)}>Drop message</button></div>
+            )}
+            {!waiting && questions.map((q) => <p className="question" key={q}>{q}</p>)}
+            {!waiting && live.unsaid.length > 0 && <p className="notice">Not in your words, so check: {live.unsaid.join(", ")}</p>}
+          </div>
+        )}
+        {(voiceError) && <p className="error" role="alert">{voiceError}</p>}
+
+        {voice.levels ? (
+          <><Meter levels={voice.levels} /><div className="big-actions"><button onClick={voice.cancel}>Cancel</button><button className="primary" onClick={voice.send}>Send</button></div></>
+        ) : overview.model && (typing || !overview.transcriber) ? (
+          <form className="type" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { send(text.trim(), about); setText(""); setSelected(null); setTyping(false); } }}>
+            <input aria-label="Message" autoFocus={typing} enterKeyHint="send" placeholder={questions.length ? "Answer here" : "Squats, 5 at 80 kilos"} value={text} onChange={(e) => setText(e.target.value)} />
+            <button className="primary" disabled={!text.trim()}>Send</button>
+            {overview.transcriber && <button type="button" onClick={() => setTyping(false)}>Back</button>}
+          </form>
+        ) : overview.model && (
+          <div className="big-actions"><button onClick={() => setTyping(true)}>Type</button><button className="primary" onClick={() => void voice.start()}>{selected ? "Say the right one" : questions.length && !waiting ? "Answer" : "Speak"}</button></div>
+        )}
+        {!voice.levels && !selected && (
+          <div className="actions session-actions">
+            <button onClick={live.pausedAt ? recording.resume : recording.pause}>{live.pausedAt ? "Resume" : "Pause"}</button>
+            {live.before && last?.status === "done" && <button onClick={recording.undo}>Undo message</button>}
+            <button disabled={!!busy || waiting > 0 || failed !== undefined} onClick={() => void finish(true)}>{busy === "Finishing" ? "Finishing…" : "Finish session"}</button>
+            {routeFailed && !busy && <button onClick={() => void finish(false)}>Finish without the route</button>}
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
+
+const STEPS: Record<string, number> = { mass: 2.5, time: 5, distance: 100, length: 0.05 };
+
+/** One value, large enough to hit between sets. */
+function Correct({ name, heard, value, field, exercise, definitions, dimensions, onChange, onUndo, onClose, onDelete }: {
+  name: string; heard?: string; value: Value | undefined; field: string; exercise: string; definitions: Definitions; dimensions: Dimensions;
+  onChange(value: Value | undefined): void; onUndo(): void; onClose(): void; onDelete(): void;
+}) {
+  const spec = field === "side" ? { dimension: "label", values: ["left", "right", "both"] } : definitions.exercise(exercise)!.fields[field]!;
+  const dimension = dimensionOf(spec);
+  const numeric = dimension !== "label" && dimension !== "level";
+  const showAs = typeof spec === "object" && "show_as" in spec ? spec.show_as : undefined;
+  const step = (direction: number) => {
+    const next = Number(((typeof value === "number" ? value : 0) + direction * (STEPS[dimension] ?? parseAmount("1", dimension, showAs ?? "", dimensions))).toPrecision(12));
+    onChange(dimensions[dimension]?.signed ? next : Math.max(0, next));
+  };
+  const input = <ValueInput spec={spec} value={value} label={name} definitions={definitions} dimensions={dimensions} onChange={onChange} />;
+  const unit = numeric && typeof value === "number" ? formatAmount(value, dimension, showAs, dimensions).unit : "";
+  return (
+    <div className="correct">
+      <div><h2>{name}</h2>{heard && <p className="hint">Heard “{heard}”</p>}</div>
+      {numeric ? <div className="stepper"><button aria-label="Less" onClick={() => step(-1)}>−</button><span>{input}{unit && <small>{unit}</small>}</span><button aria-label="More" onClick={() => step(1)}>+</button></div> : input}
+      <div className="actions"><button onClick={onDelete}>Delete set</button><button onClick={onUndo}>Undo</button><button onClick={onClose}>Done</button></div>
+    </div>
+  );
+}

@@ -1,0 +1,80 @@
+import { useRef, useState } from "react";
+import type { StoredSession } from "../src/core/types.ts";
+import type { Definitions } from "../src/core/definitions.ts";
+import type { Draft, Line } from "../src/core/interpret.ts";
+import { api, type Overview } from "./api.ts";
+import { SessionEditor } from "./Editor.tsx";
+import type { Run } from "./Logs.tsx";
+import { MessageBox } from "./MessageBox.tsx";
+
+export interface Open extends Draft {
+  said: Line[];
+  /** Set when correcting a stored session. */
+  stored?: StoredSession;
+}
+
+/** Say something about a session that is over: a new one, or one that is open. */
+export async function interpret(open: Open | null, text: string): Promise<Open> {
+  const said: Line[] = [...(open?.said ?? []), ...(open?.questions ?? []).map((q) => ({ from: "app" as const, text: q })), { from: "user" as const, text }];
+  const draft = await api.interpret(said, open?.session, open?.stored?.logId);
+  return { ...draft, aliases: [...(open?.aliases ?? []).filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases], said, stored: open?.stored };
+}
+export async function addFile(open: Open | null, file: File): Promise<Open> {
+  const draft = await api.addRecording(file, open?.session, open?.stored?.logId);
+  return open ? { ...open, session: draft.session, problems: draft.problems, questions: [...open.questions, ...draft.questions] } : { ...draft, said: [] };
+}
+
+/** Check and correct everything before it is saved. */
+export function Review({ open, setOpen, overview, definitions, busy, run, onSaved }: {
+  open: Open; setOpen(open: Open | null): void; overview: Overview; definitions: Definitions; busy: string; run: Run; onSaved(): Promise<void>;
+}) {
+  const [text, setText] = useState("");
+  const say = (what: string) => run("Reading", async () => {
+    setOpen(await interpret(open, what));
+    setText("");
+  });
+  const save = () => run("Saving", async () => {
+    const { session, aliases, stored } = open;
+    if (stored) await api.replace(stored.id, stored.revision, session, aliases);
+    else await api.add(session, aliases);
+    setOpen(null);
+    await onSaved();
+  });
+  const asking = open.questions.length > 0;
+  const box = overview.model && (
+    <MessageBox text={text} setText={setText} onText={say} busy={busy} run={run} canRecord={overview.transcriber !== null}
+      placeholder={asking ? "Answer here" : "Say what to change or add"} />
+  );
+  return (
+    <main className="review">
+      <h1>{open.stored ? "Correct session" : "Check before saving"}</h1>
+      {open.said.length > 0 && <blockquote>{open.said.filter((l) => l.from === "user").map((l, i) => <p key={i}>{l.text}</p>)}</blockquote>}
+      {asking && <div className="panel">{open.questions.map((q) => <p className="question" key={q}>{q}</p>)}{box}</div>}
+      {open.problems.length > 0 && <ul className="problems">{open.problems.map((p, i) => <li key={i}>{p.where ? `${p.where}: ` : ""}{p.message}</li>)}</ul>}
+      {open.unsaid.length > 0 && <div className="notice">These numbers are not in your words. Check them:<ul>{open.unsaid.map((u) => <li key={u}>{u}</li>)}</ul></div>}
+      <SessionEditor session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions}
+        onChange={(session) => setOpen({ ...open, session, problems: [] })} onAliases={(aliases) => setOpen({ ...open, aliases })} />
+      {!asking && box}
+      <div className="actions">
+        <button className={asking ? "" : "primary"} disabled={!!busy} onClick={save}>{busy === "Saving" ? "Saving…" : asking ? "Save without answering" : "Save"}</button>
+        <FileButton busy={busy} onFile={(file) => run("Reading file", async () => setOpen(await addFile(open, file)))} />
+        <button disabled={!!busy} onClick={() => confirm(open.stored ? "Drop your changes?" : "Throw away this session?") && setOpen(null)}>{open.stored ? "Cancel" : "Discard"}</button>
+      </div>
+    </main>
+  );
+}
+
+export function FileButton({ busy, onFile }: { busy: string; onFile(file: File): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button disabled={!!busy} onClick={() => input.current!.click()}>{busy === "Reading file" ? "Reading file…" : "Add watch file"}</button>
+      <input ref={input} type="file" hidden aria-label="Watch file" onChange={(e) => {
+        const file = e.target.files?.[0];
+        // Otherwise choosing the same file again does nothing.
+        e.target.value = "";
+        if (file) onFile(file);
+      }} />
+    </>
+  );
+}

@@ -3,16 +3,16 @@ import type { Alias, Dimensions, Entry, ExerciseEntry, Field, PerformedSet, Sens
 import type { Definitions } from "../src/core/definitions.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
-import { title, words } from "./show.ts";
+import { title, unitName, words } from "./show.ts";
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Set a key, or remove it when the value is unknown. */
-function withKey<T extends object>(object: T, key: string, value: unknown): T {
+export function withKey<T extends object>(object: T, key: string, value: unknown): T {
   const { [key]: _, ...rest } = object as Record<string, unknown>;
   return (value === undefined || value === "" ? rest : { ...object, [key]: value }) as T;
 }
-const replaceAt = <T,>(items: T[], index: number, item: T | null) => items.flatMap((x, i) => (i !== index ? [x] : item === null ? [] : [item]));
+export const replaceAt = <T,>(items: T[], index: number, item: T | null) => items.flatMap((x, i) => (i !== index ? [x] : item === null ? [] : [item]));
 
 interface AmountProps {
   value: number | string | undefined;
@@ -42,15 +42,7 @@ export function AmountInput({ value, dimension, showAs, dimensions, label, onCha
   );
 }
 
-/** A column heading, with the unit that is typed. */
-function unitLabel(spec: Field, dimensions: Dimensions): string {
-  const showAs = typeof spec === "object" ? spec.show_as : undefined;
-  if (dimensionOf(spec) === "time" && !showAs) return "min:s";
-  const unit = showAs ?? Object.keys(dimensions[dimensionOf(spec)]?.units ?? {})[0] ?? "";
-  return unit === "per_min" ? "/min" : unit;
-}
-
-function ValueInput({ spec, value, label, definitions, dimensions, onChange }: {
+export function ValueInput({ spec, value, label, definitions, dimensions, onChange }: {
   spec: Field; value: Value | undefined; label: string; definitions: Definitions; dimensions: Dimensions; onChange(value: Value | undefined): void;
 }) {
   if (typeof spec === "object" && spec.dimension === "label") return <Choice label={label} value={value as string} options={spec.values!} onChange={onChange} />;
@@ -140,7 +132,7 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
           <thead>
             <tr>
               <th />
-              {fields.map(([field, spec]) => <th key={field}>{title(field)} <small>{unitLabel(spec, dimensions)}</small></th>)}
+              {fields.map(([field, spec]) => <th key={field}>{title(field)} <small>{unitName(spec, dimensions)}</small></th>)}
               <th>Side</th>
               <th />
             </tr>
@@ -176,12 +168,26 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
   );
 }
 
+export function AddExercise({ definitions, onAdd }: { definitions: Definitions; onAdd(exercise: string): void }) {
+  const listId = useId();
+  const [text, setText] = useState("");
+  const choices = new Map<string, string>(definitions.packs.flatMap((p) => Object.keys(p.exercises ?? {}).map((id) => [`${title(id)} (${words(p.pack)})`, `${p.pack}/${id}`] as const)));
+  return (
+    <>
+      <input list={listId} placeholder="Add an exercise by hand" aria-label="Add an exercise by hand" value={text} onChange={(e) => {
+        const exercise = choices.get(e.target.value);
+        setText(exercise ? "" : e.target.value);
+        if (exercise) onAdd(exercise);
+      }} />
+      <datalist id={listId}>{[...choices.keys()].map((c) => <option key={c} value={c} />)}</datalist>
+    </>
+  );
+}
+
 export function SessionEditor({ session, aliases, onChange, onAliases, ...shared }: Shared & {
   session: Session; aliases: Alias[]; onChange(session: Session): void; onAliases(aliases: Alias[]): void;
 }) {
   const { definitions, dimensions } = shared;
-  const listId = useId();
-  const [adding, setAdding] = useState("");
   const set = (key: string) => (value: unknown) => onChange(withKey(session, key, value));
   const [date, time] = [session.start.slice(0, 10), session.start.slice(11, 16)];
   const setStart = (d: string, t: string) => d && onChange({ ...session, start: startOf(d, t, timeZone) });
@@ -189,13 +195,6 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
   const setEntries = (next: Entry[]) => onChange(withKey(session, "entries", next.length ? next : undefined));
   const sensors = session.sensors ?? [];
   const setSensors = (next: Sensor[]) => onChange(withKey(session, "sensors", next.length ? next : undefined));
-
-  const choices = new Map<string, string>(definitions.packs.flatMap((p) => Object.keys(p.exercises ?? {}).map((id) => [`${title(id)} (${words(p.pack)})`, `${p.pack}/${id}`] as const)));
-  const add = (text: string) => {
-    const exercise = choices.get(text);
-    setAdding(exercise ? "" : text);
-    if (exercise) setEntries([...entries, { exercise, sets: [{}] }]);
-  };
 
   return (
     <>
@@ -235,8 +234,7 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
 
       {entries.map((entry, i) => <EntryEditor key={i} {...shared} entry={entry} onChange={(next) => setEntries(replaceAt(entries, i, next))} />)}
 
-      <input className="add" list={listId} placeholder="Add an exercise by hand" aria-label="Add an exercise by hand" value={adding} onChange={(e) => add(e.target.value)} />
-      <datalist id={listId}>{[...choices.keys()].map((c) => <option key={c} value={c} />)}</datalist>
+      <AddExercise definitions={definitions} onAdd={(exercise) => setEntries([...entries, { exercise, sets: [{}] }])} />
 
       {aliases.map((a, i) => (
         <p className="remember" key={a.name}>

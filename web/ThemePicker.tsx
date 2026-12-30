@@ -8,8 +8,7 @@ export function ThemePicker() {
   const [pasted, setPasted] = useState("");
   const faint = hardToRead(colors);
   return (
-    <details className="settings">
-      <summary>Theme: {choice.name}</summary>
+    <>
       <div className="themes" role="radiogroup" aria-label="Theme">
         {["System", ...Object.keys(THEMES), "Custom"].map((name) => {
           const c = colorsOf({ ...choice, name });
@@ -44,6 +43,6 @@ export function ThemePicker() {
           </label>
         </>
       )}
-    </details>
+    </>
   );
 }

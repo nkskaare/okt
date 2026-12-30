@@ -8,12 +8,11 @@ import { AmountInput, Labelled } from "./Editor.tsx";
 import { showDay, showSensor, showSets, title, words } from "./show.ts";
 import { IconButton } from "./IconButton.tsx";
 import { sportName } from "./sports.ts";
-import { ThemePicker } from "./ThemePicker.tsx";
 
 export type Run = (what: string, action: () => Promise<void>) => Promise<void>;
 
-export function Logs({ overview, definitionsOf, busy, run, onEdit, reloadOverview }: {
-  overview: Overview; definitionsOf(logId?: string): Definitions; busy: boolean; run: Run; onEdit(stored: StoredSession): void; reloadOverview(): Promise<void>;
+export function Logs({ overview, definitionsOf, busy, run, onEdit }: {
+  overview: Overview; definitionsOf(logId?: string): Definitions; busy: boolean; run: Run; onEdit(stored: StoredSession): void;
 }) {
   const [sessions, setSessions] = useState<StoredSession[] | null>(null);
   const [limit, setLimit] = useState(50);
@@ -34,8 +33,6 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit, reloadOvervie
         {sessions?.length === limit && <button onClick={() => setLimit(limit + 100)}>Show older</button>}
       </section>
       <Readings overview={overview} busy={busy} run={run} />
-      <ThemePicker />
-      <Settings key={overview.ownPack} overview={overview} busy={busy} run={run} reload={reloadOverview} />
     </main>
   );
 }
@@ -106,38 +103,5 @@ function SessionCard({ stored: { session }, definitions, overview, busy, onEdit,
       {session.entries && <ul>{session.entries.map(show)}</ul>}
       {session.notes && <em>{session.notes}</em>}
     </article>
-  );
-}
-
-const STARTER = `# Your own exercises and scales. A published version never changes:
-# to change something, raise the version.
-pack: my
-version: "0.1"
-scales:
-  my_gym:
-    levels: [green, blue, red, black]   # easiest to hardest
-exercises:
-  box_jump:
-    description: Jump with both feet onto a box.
-    fields: {reps: count, box_height: {dimension: length, show_as: cm}}
-`;
-
-function Settings({ overview, busy, run, reload }: { overview: Overview; busy: boolean; run: Run; reload(): Promise<void> }) {
-  const [yaml, setYaml] = useState(overview.ownPack ?? STARTER);
-  return (
-    <details className="settings">
-      <summary>Your own exercises and settings</summary>
-      <h3>Your pack</h3>
-      <p>Define exercises, or your gym's colours. After publishing, a new version applies to new sessions only.</p>
-      <textarea aria-label="Your pack" className="code" rows={16} spellCheck={false} value={yaml} onChange={(e) => setYaml(e.target.value)} />
-      <button disabled={busy || yaml === overview.ownPack} onClick={() => void run("Publishing", async () => { await api.publishPack(yaml); await reload(); })}>Publish</button>
-      {overview.aliases.length > 0 && <h3>Names it remembers</h3>}
-      <ul>{overview.aliases.map((a) => (
-        <li key={a.name}>“{a.name}” means {words(a.exercise)} <button className="quiet" disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteAlias(a.name); await reload(); })}>Forget</button></li>
-      ))}</ul>
-      <h3>This server</h3>
-      <p>AI model: {overview.model ?? "none"}. Speech to text: {overview.transcriber ?? "none, so use your keyboard's dictation"}. Packs: {overview.pins.join(", ")}.</p>
-      <p><a href="https://github.com/nkskaare/okt">Source code</a>, under the AGPL-3.0 licence.</p>
-    </details>
   );
 }

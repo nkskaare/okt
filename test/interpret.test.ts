@@ -51,7 +51,7 @@ describe("words to a draft", () => {
         entry("core/pull_up", [{ reps: "8", added_load: "-20 kg", side: "both" }], { superset: "a" }),
       ],
     })]);
-    await diary.publishPack(MY_PACK);
+    await diary.addPack(MY_PACK);
     const text = "yesterday 17:30, 1.5 h, 75 kg, effort 7, pulse 150, blue on try 3, 5 on 20 mm, rest 2 min, effort 8, 8 with 20 kg help";
     const { session, problems, unsaid } = await diary.interpret(say(text), ZONE);
     expect(problems).toEqual([]);
@@ -105,7 +105,7 @@ describe("words to a draft", () => {
 
   test("the AI sees the user's own pack first, and the aliases", async () => {
     const { diary, store, prompts } = setup([answer()]);
-    await diary.publishPack(MY_PACK);
+    await diary.addPack(MY_PACK);
     await store.putAlias({ name: "quad machine", exercise: "core/leg_extension" });
     await diary.interpret(say("hello"), ZONE);
     const { system, user } = prompts[0]!;

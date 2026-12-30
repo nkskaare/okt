@@ -118,9 +118,13 @@ tailscale serve --bg 3000
 
 If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 
+### Exercise packs
+
+A pack defines exercises and scales, such as climbing grades. Under **Settings** you can turn packs on and off for new sessions, make your own, or add one from a link, a file or pasted text. It is validated first, and an added version never changes. Turning a pack off leaves earlier sessions as they are. The AI only knows the packs that are on, so fewer packs also means shorter requests.
+
 ### Themes
 
-Under **Logs**, open **Theme** to choose one, or to make your own from eight colours. A theme can be copied and pasted as text. It is kept in the browser, so each device can have its own.
+Under **Settings**, choose one, or to make your own from eight colours. A theme can be copied and pasted as text. It is kept in the browser, so each device can have its own.
 
 ## Your data
 
@@ -144,6 +148,7 @@ docker compose exec -T mongo mongorestore --archive --gzip < backup.archive
 | `aliases` | Name you taught it | Yes |
 | `recordings` | Watch file: its samples in stored units, one list per dimension | Never. Deleted with its session, or later if the draft was not saved within a day |
 | `files` | Watch file, exactly as it came | As above |
+| `settings` | Setting, such as the packs that are off | Yes |
 | `measurements` | Single reading, as in the spec, under `measurement` | Yes |
 
 Sessions are plain documents, so MongoDB can query them directly. Total reps per exercise, for example:
@@ -192,6 +197,20 @@ src/http.ts    The web API
 src/main.ts    Chooses the adapters from the environment
 web/           The app in the browser. Colours are only in themes.ts
 ```
+
+### From words to data
+
+The AI is never trusted to get the format right. Each message goes through these steps, in `src/core/interpret.ts` and `Diary.interpret`:
+
+1. **Ask.** The request has the rules, every exercise and field in the packs that are on, the units, your remembered names, the session so far and what was said.
+2. **Constrain.** `Answer`, a zod schema, is the one definition of the reply. It is sent as a JSON Schema, and Claude and most OpenAI-style servers hold the model to it while it writes.
+3. **Check the shape.** The reply is parsed with the same schema, in case the server ignored it.
+4. **Convert.** The reply has amounts as they were said, such as "35" and "kg". Code turns them into stored units.
+5. **Validate.** The specification's validator checks that every exercise, field, unit and level exists in the packs.
+6. **Retry once.** If step 3, 4 or 5 finds a problem, the AI gets its answer back with the list of problems.
+7. **Point out guesses.** Numbers that are not in your words are listed for you to check.
+
+Saving validates again, without any AI.
 
 To add a kind of watch file, implement `RecordingReader` and list it in `src/adapters/recording-files.ts`. To add an AI model, a transcription service or another database, implement its port from `src/core/ports.ts` in a new file in `src/adapters/`, and choose it in `src/main.ts`.
 

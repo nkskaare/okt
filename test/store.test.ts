@@ -36,6 +36,16 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.logs()).toEqual([log]);
   });
 
+  test("packs that are off", async () => {
+    const store = await open();
+    expect(await store.packsOff()).toEqual([]);
+    await store.setPackOff("a", true);
+    await store.setPackOff("b", true);
+    await store.setPackOff("b", true);
+    await store.setPackOff("a", false);
+    expect(await store.packsOff()).toEqual(["b"]);
+  });
+
   test("sessions", async () => {
     const store = await open();
     const session = { id: "a", start: "2026-12-29", entries: [{ exercise: "x/y", sets: [{ grade: { scale: "x/s", level: "5.10a" } }] }] };

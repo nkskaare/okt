@@ -17,6 +17,10 @@ interface SessionDoc {
 type RecordingDoc = WithoutId<Recording> & { _id: string; addedAt: Date };
 type FileDoc = { _id: string; data: Binary };
 type MeasurementDoc = WithoutId<StoredMeasurement> & { _id: string; at: Date };
+interface PacksOffDoc {
+  _id: "packsOff";
+  names: string[];
+}
 interface AliasDoc extends Alias {
   _id: string;
 }
@@ -39,6 +43,7 @@ export class MongoStore implements DiaryStore {
   /** The files as they came. Apart from the samples, since a document holds at most 16 MB. */
   private readonly fileDocs: Collection<FileDoc>;
   private readonly measurementDocs: Collection<MeasurementDoc>;
+  private readonly settingDocs: Collection<PacksOffDoc>;
 
   private constructor(client: MongoClient) {
     this.client = client;
@@ -50,6 +55,7 @@ export class MongoStore implements DiaryStore {
     this.recordingDocs = db.collection("recordings");
     this.fileDocs = db.collection("files");
     this.measurementDocs = db.collection("measurements");
+    this.settingDocs = db.collection("settings");
   }
 
   static async connect(url: string): Promise<MongoStore> {
@@ -67,6 +73,13 @@ export class MongoStore implements DiaryStore {
     await this.packDocs.insertOne({ _id: id, ...pack }).catch(ignoreDuplicate);
     const { _id, ...kept } = (await this.packDocs.findOne({ _id: id }))!;
     return { id: _id, ...kept };
+  }
+
+  async packsOff() {
+    return (await this.settingDocs.findOne({ _id: "packsOff" }))?.names ?? [];
+  }
+  async setPackOff(name: string, off: boolean) {
+    await this.settingDocs.updateOne({ _id: "packsOff" }, off ? { $addToSet: { names: name } } : { $pull: { names: name } }, { upsert: true });
   }
 
   async logs() {

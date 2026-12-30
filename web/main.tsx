@@ -3,6 +3,7 @@ import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import { Settings as SettingsIcon } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Definitions } from "../src/core/definitions.ts";
 import { api, type Overview } from "./api.ts";
@@ -11,6 +12,7 @@ import { useLive } from "./live.ts";
 import { Logs } from "./Logs.tsx";
 import { Clock, LiveScreen, Start } from "./Record.tsx";
 import { Review, type Open } from "./Review.tsx";
+import { Settings } from "./Settings.tsx";
 import { applyStoredTheme } from "./use-theme.ts";
 import "./style.css";
 
@@ -25,7 +27,9 @@ function useHash() {
 }
 
 function App() {
-  const logs = useHash() === "#logs";
+  const hash = useHash();
+  const page = hash === "#logs" ? "logs" : hash === "#settings" ? "settings" : "record";
+  const logs = page === "logs";
   const [overview, setOverview] = useState<Overview | null>(null);
   const [places, setPlaces] = useState<string[]>([]);
   const [logged, setLogged] = useState<string[]>([]);
@@ -58,7 +62,7 @@ function App() {
   useEffect(() => {
     setError("");
     scrollTo(0, 0);
-  }, [logs, open === null, editing === null]);
+  }, [page, open === null, editing === null]);
 
   const definitionsOf = useMemo(() => {
     const cache = new Map<string, Definitions>();
@@ -79,16 +83,20 @@ function App() {
     <>
       <header className="top">
         <nav aria-label="Mode">
-          <a href="#record" aria-current={logs ? undefined : "page"}>Record</a>
+          <a href="#record" aria-current={page === "record" ? "page" : undefined}>Record</a>
           <a href="#logs" aria-current={logs ? "page" : undefined}>Logs</a>
         </nav>
-        {logs && <Clock recording={recording} />}
+        <div>
+          {page !== "record" && <Clock recording={recording} />}
+          <a className="gear" href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
+        </div>
       </header>
       {error && <p className="error banner" role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
       {!overview ? !error && <main><p role="status">Loading…</p></main>
+        : page === "settings" ? <Settings {...shared} reload={reload} />
         : logs ? (
           editing ? <Review {...shared} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />
-            : <Logs {...shared} busy={!!busy} definitionsOf={definitionsOf} reloadOverview={reload}
+            : <Logs {...shared} busy={!!busy} definitionsOf={definitionsOf}
               onEdit={(stored) => setEditing({ session: stored.session, stored, questions: [], aliases: [], problems: [], unsaid: [], said: [] })} />
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
           : open ? <Review {...shared} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />

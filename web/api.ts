@@ -4,7 +4,10 @@ import type { Draft, Line } from "../src/core/interpret.ts";
 export interface Overview {
   packs: Pack[];
   ownPack: string | null;
+  /** The newest version of each pack. */
+  latest: Pack[];
   pins: string[];
+  packsOff: string[];
   logs: Log[];
   aliases: Alias[];
   dimensions: Dimensions;
@@ -48,6 +51,7 @@ export const api = {
   add: (session: Session, aliases: Alias[]) => call<StoredSession>("POST", "/sessions", { session, aliases }),
   replace: (id: string, revision: number, session: Session, aliases: Alias[]) => call<StoredSession>("PUT", `/sessions/${id}`, { session, revision, aliases }),
   remove: (id: string, revision: number) => call<void>("DELETE", `/sessions/${id}?revision=${revision}`),
-  publishPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),
+  addPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),
+  usePack: (name: string, on: boolean) => call<void>("PUT", `/packs/${encodeURIComponent(name)}`, { on }),
   deleteAlias: (name: string) => call<void>("DELETE", `/aliases/${encodeURIComponent(name)}`),
 };

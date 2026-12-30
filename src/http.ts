@@ -82,7 +82,11 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   });
   app.post("/api/packs", async (c) => {
     const { yaml } = z.object({ yaml: z.string().max(1_000_000) }).parse(await c.req.json());
-    return c.json({ id: await diary.publishPack(yaml) }, 201);
+    return c.json({ id: await diary.addPack(yaml) }, 201);
+  });
+  app.put("/api/packs/:name", async (c) => {
+    await diary.usePack(c.req.param("name"), z.object({ on: z.boolean() }).parse(await c.req.json()).on);
+    return c.body(null, 204);
   });
   app.get("/api/export", async (c) => {
     const text = await diary.export();

@@ -15,10 +15,13 @@ small, .facts, .hint, time, q { color: var(--muted); font-size: .875rem; font-we
 em { display: block; font-size: .9rem; }
 .heading, .session > header, .entry > header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 
-.top { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; padding: 0 1rem 0 0; background: var(--background); border-bottom: 1px solid var(--line); font-size: .9rem; }
+.top { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; min-height: 2.75rem; padding: 0 .25rem 0 0; background: var(--background); border-bottom: 1px solid var(--line); font-size: .9rem; }
 .top nav { display: flex; align-self: stretch; }
 .top nav a { display: flex; align-items: center; padding: 0 1rem; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .top nav a[aria-current] { color: var(--text); font-weight: 600; border-color: var(--accent); }
+.top > div { display: flex; align-items: center; gap: .5rem; }
+.gear { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; color: var(--muted); }
+.gear[aria-current] { color: var(--accent); }
 .clock.on::before { content: "●"; color: var(--error); margin-right: .4rem; }
 
 /* 16px keeps iOS from zooming in on focus. */
@@ -161,3 +164,31 @@ details > .fields { margin-top: .5rem; }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: .5rem; margin-top: .5rem; }
 .themes label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .4rem .6rem; border: 1px solid; border-radius: 4px; cursor: pointer; }
 .themes label > span { margin-left: auto; width: 1rem; height: 1rem; }
+
+/* Settings */
+.settings-page { display: grid; gap: 2rem; }
+.settings-page > section { display: grid; gap: .75rem; min-width: 0; border-top: 1px solid var(--line); padding-top: 1rem; }
+.settings-page > section > button { justify-self: start; }
+.settings-page ul { list-style: none; padding: 0; }
+.packs > li { display: flex; align-items: start; gap: 1rem; border-bottom: 1px solid var(--line); }
+.packs details { flex: 1; min-width: 0; }
+.packs summary { display: flex; align-items: center; min-height: 3.75rem; color: var(--text); }
+.packs summary small { display: block; }
+.packs details > p { margin-bottom: .5rem; }
+.packs details > ul { padding-bottom: 1rem; columns: 14rem; font-size: .9rem; }
+.packs details li { break-inside: avoid; padding: .15rem 0; }
+input[role="switch"] { appearance: none; flex: none; position: relative; width: 3rem; height: 1.75rem; margin-top: 1rem; padding: 0; border: 1px solid var(--muted); border-radius: 1rem; background: var(--background); cursor: pointer; }
+input[role="switch"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--muted); transition: left .1s; }
+input[role="switch"]:checked { border-color: var(--accent); background: var(--accent); }
+input[role="switch"]:checked::before { left: calc(100% - 1.25rem - 3px); background: var(--on-accent); }
+.settings-page details[open] > summary ~ * { margin-top: .5rem; }
+.add-pack .row { display: flex; gap: .5rem; }
+.add-pack .row button { flex: none; }
+.add-pack button svg { vertical-align: -4px; }
+.names li { display: flex; justify-content: space-between; align-items: center; }
+.server { display: grid; gap: .5rem; }
+.server dt { font-size: .8rem; color: var(--muted); }
+.server dd { overflow-wrap: anywhere; }
+.packs summary::before { content: ""; flex: none; width: .4rem; height: .4rem; margin: 0 .9rem 0 .2rem; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: -45deg; }
+.packs details[open] summary::before { rotate: 45deg; }
+.packs summary::-webkit-details-marker { display: none; }

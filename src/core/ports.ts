@@ -8,6 +8,9 @@ export interface DiaryStore {
   packs(): Promise<FrozenPack[]>;
   /** Keeps the pack that is already there if the ID is taken, and returns the one kept. */
   addPack(pack: FrozenPack): Promise<FrozenPack>;
+  /** Names of packs that new sessions do not use. */
+  packsOff(): Promise<string[]>;
+  setPackOff(name: string, off: boolean): Promise<void>;
   logs(): Promise<Log[]>;
   /** Does nothing if the log exists. */
   addLog(log: Log): Promise<void>;

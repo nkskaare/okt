@@ -59,7 +59,7 @@ export class Diary {
   }
 
   private async pinsOf(logId: string | undefined, packs: FrozenPack[]): Promise<string[]> {
-    if (!logId) return latestPins(packs);
+    if (!logId) return latestPins(packs, await this.outside.store.packsOff());
     const log = (await this.outside.store.logs()).find((l) => l.id === logId);
     if (!log) throw new NotFound("There is no such log.");
     return log.packs;
@@ -90,10 +90,14 @@ export class Diary {
   /** What the app needs to show and edit sessions. */
   async overview() {
     const { packs, changed } = await this.allPacks();
+    const content = (id: string) => packs.find((p) => p.id === id)!.content;
     return {
       packs: packs.map((p) => p.content),
-      ownPack: packs.filter((p) => p.content.pack === "my").sort((a, b) => a.content.version.localeCompare(b.content.version, "en", { numeric: true })).at(-1)?.yaml ?? null,
-      pins: latestPins(packs),
+      latest: latestPins(packs).map(content),
+      ownPack: packs.find((p) => p.id === latestPins(packs).find((pin) => pin.startsWith("my@")))?.yaml ?? null,
+      /** What new sessions use. */
+      pins: await this.pinsOf(undefined, packs),
+      packsOff: await this.outside.store.packsOff(),
       logs: await this.outside.store.logs(),
       aliases: await this.outside.store.aliases(),
       dimensions: this.outside.spec.dimensions,
@@ -146,7 +150,7 @@ export class Diary {
   async add(session: Session, aliases: Alias[] = []): Promise<StoredSession> {
     const { store } = this.outside;
     const { packs } = await this.allPacks();
-    const pins = latestPins(packs);
+    const pins = await this.pinsOf(undefined, packs);
     const problems = [...this.check(session, pins, packs, aliases), ...await this.checkFiles(session)];
     if (problems.length) throw new Invalid(problems);
 
@@ -242,7 +246,7 @@ export class Diary {
       }
     });
     const { packs } = await this.allPacks();
-    const pins = latestPins(packs);
+    const pins = await this.pinsOf(undefined, packs);
     problems.push(...this.validate(pins, packs, { measurements }));
     if (problems.length) throw new Invalid(problems);
     const log = await this.openLog(pins, packs);
@@ -259,17 +263,26 @@ export class Diary {
 
   deleteAlias = (name: string) => this.outside.store.deleteAlias(name);
 
-  /** Publish a version of the user's own pack. It can never be changed afterwards. */
-  async publishPack(yaml: string): Promise<string> {
+  /** Add a version of the user's own pack or somebody else's. It can never be changed afterwards. */
+  async addPack(yaml: string): Promise<string> {
     const { packs } = await this.allPacks();
-    // Validate first: only then is the text known to be a pack.
+    // Validate first: only then is the text known to follow the format.
     const problems = this.outside.spec.validate(yaml, packs.map((p) => p.yaml)).filter((p) => p.code !== "duplicate_pack");
     if (problems.length) throw new Invalid(problems);
     const pack = readPack(yaml);
-    if (pack.content.pack !== "my") throw new Invalid([{ code: "pack", where: "pack", message: "your own pack must be called my" }]);
+    const { pack: name } = pack.content;
+    if (typeof name !== "string") throw new Invalid([{ code: "pack", where: "", message: "This is not a pack. A pack starts with its name, such as: pack: rowing" }]);
+    if (this.shipped.some((p) => p.content.pack === name)) throw new Conflict(`${name} comes with the specification, so another pack cannot use that name.`);
     const kept = await this.outside.store.addPack(pack);
-    if (kept.hash !== pack.hash) throw new Conflict(`${pack.id} is already published and cannot change. Raise its version to publish this.`);
+    if (kept.hash !== pack.hash) throw new Conflict(`${pack.id} is already here with other contents, and cannot change. Raise its version to add this.`);
+    await this.outside.store.setPackOff(name, false);
     return pack.id;
+  }
+
+  /** Choose whether new sessions use a pack. Sessions already logged are not affected. */
+  async usePack(name: string, on: boolean): Promise<void> {
+    if (!(await this.allPacks()).packs.some((p) => p.content.pack === name)) throw new NotFound("There is no such pack.");
+    await this.outside.store.setPackOff(name, !on);
   }
 
   /** One file that another AI can read without any other context. */

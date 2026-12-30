@@ -5,6 +5,7 @@ import type { Alias, FrozenPack, Log, Recording, StoredMeasurement, StoredSessio
 /** Storage for tests. It must behave like MongoStore: store.test.ts checks both. */
 export function memoryStore(): DiaryStore {
   const packs = new Map<string, FrozenPack>();
+  const packsOff = new Set<string>();
   const logs = new Map<string, Log>();
   const aliases = new Map<string, Alias>();
   let sessions: StoredSession[] = [];
@@ -19,6 +20,8 @@ export function memoryStore(): DiaryStore {
       if (!packs.has(pack.id)) packs.set(pack.id, copy(pack));
       return copy(packs.get(pack.id)!);
     },
+    packsOff: async () => [...packsOff],
+    setPackOff: async (name, off) => void (off ? packsOff.add(name) : packsOff.delete(name)),
     logs: async () => copy([...logs.values()]),
     addLog: async (log) => void (logs.has(log.id) || logs.set(log.id, copy(log))),
     sessions: async (limit) => copy([...sessions].sort((a, b) => Date.parse(b.session.start) - Date.parse(a.session.start) || Number(b.id) - Number(a.id)).slice(0, limit)),

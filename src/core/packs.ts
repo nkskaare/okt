@@ -28,15 +28,36 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** The newest version of every pack, from most to least personal: my, sports, core. */
-export function latestPins(packs: FrozenPack[]): string[] {
+/** Names of the other packs whose exercises or scales a pack builds on. */
+function neededBy({ pack, exercises = {}, scales = {} }: Pack): string[] {
+  const ids = [
+    ...Object.values(exercises).flatMap((e) => [e.family, ...Object.values(e.fields).map((f) => (typeof f === "object" ? f.scale : undefined))]),
+    ...Object.values(scales).map((s) => s.roughly?.scale),
+  ];
+  return [...new Set(ids.flatMap((id) => id?.split("/")[0] ?? []))].filter((name) => name !== pack);
+}
+
+/**
+ * The newest version of every pack in use, from most to least personal: my, sports,
+ * core. A pack that is off still counts while one that is on builds on it.
+ */
+export function latestPins(packs: FrozenPack[], off: string[] = []): string[] {
   const latest = new Map<string, Pack>();
   for (const { content } of packs) {
     const seen = latest.get(content.pack);
     if (!seen || compareVersions(content.version, seen.version) > 0) latest.set(content.pack, content);
   }
+  const used = new Set<Pack>();
+  const use = (name: string) => {
+    const pack = latest.get(name);
+    if (!pack || used.has(pack)) return;
+    used.add(pack);
+    neededBy(pack).forEach(use);
+  };
+  for (const name of latest.keys()) if (!off.includes(name)) use(name);
+
   const rank = (name: string) => (name === "my" ? 0 : name === "core" ? 2 : 1);
-  return [...latest.values()]
+  return [...used]
     .sort((a, b) => rank(a.pack) - rank(b.pack) || a.pack.localeCompare(b.pack))
     .map((p) => `${p.pack}@${p.version}`);
 }

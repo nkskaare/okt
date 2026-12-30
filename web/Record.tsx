@@ -60,7 +60,7 @@ export function Start({ recording, overview, busy, run, setOpen, logged }: {
   return (
     <main className="start">
       <form onSubmit={(e) => { e.preventDefault(); if (meant) setSport(sportName(meant)); else (document.activeElement as HTMLElement | null)?.blur(); }}>
-        <input className="sport" aria-label="Sport" placeholder="What are you doing?" autoComplete="off" autoCapitalize="sentences" spellCheck enterKeyHint="done"
+        <input className="sport" aria-label="Sport" placeholder="What are we training?" autoComplete="off" autoCapitalize="sentences" spellCheck enterKeyHint="done"
           value={sport} onFocus={(e) => e.target.select()} onChange={(e) => setSport(e.target.value)} />
         <div className="chips" aria-label="Suggestions" role="group">
           {meant && <button type="button" className="meant" onClick={() => setSport(sportName(meant))}>Did you mean {sportName(meant)}?</button>}

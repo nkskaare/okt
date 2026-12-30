@@ -3,7 +3,7 @@ import { parse } from "yaml";
 import { validate } from "open-exercise-specification";
 import { Conflict, Invalid } from "../src/core/diary.ts";
 import { createApp } from "../src/http.ts";
-import { MY_PACK, setup, spec } from "./helpers.ts";
+import { answer, MY_PACK, say, setup, spec, ZONE } from "./helpers.ts";
 
 const pullUps = (over = {}) => ({ id: "draft", start: "2026-12-30", sport: "strength", entries: [{ exercise: "core/pull_up", sets: [{ reps: 8 }] }], ...over });
 
@@ -24,13 +24,13 @@ test("nothing invalid is stored", async () => {
 
 test("a new pack version starts a new log and leaves the old one alone", async () => {
   const { diary, store } = setup();
-  await diary.publishPack(MY_PACK);
+  await diary.addPack(MY_PACK);
   const old = await diary.add(pullUps({ entries: [{ exercise: "my/box_jump", sets: [{ reps: 5 }] }] }));
   const before = await store.logs();
   expect(before[0]!.packs[0]).toBe("my@0.1");
   expect(before[0]!.packs.at(-1)).toBe("core@0.1");
 
-  await diary.publishPack(MY_PACK.replace('"0.1"', '"0.2"').replace("reps: count,", "reps: count, laps: count,"));
+  await diary.addPack(MY_PACK.replace('"0.1"', '"0.2"').replace("reps: count,", "reps: count, laps: count,"));
   const withLaps = [{ exercise: "my/box_jump", sets: [{ laps: 1 }] }];
   const added = await diary.add(pullUps({ entries: withLaps }));
   expect(added.logId).not.toBe(old.logId);
@@ -45,12 +45,11 @@ test("a new pack version starts a new log and leaves the old one alone", async (
 
 test("a published pack cannot change", async () => {
   const { diary } = setup();
-  expect(await diary.publishPack(MY_PACK)).toBe("my@0.1");
-  expect(await diary.publishPack(`# only a comment\n${MY_PACK}`)).toBe("my@0.1");
-  await expect(diary.publishPack(MY_PACK.replace("onto a box", "over a box"))).rejects.toThrow(/already published/);
-  await expect(diary.publishPack(MY_PACK.replace('"0.1"', '"0.2"').replace("reps: count, ", ""))).rejects.toThrow(/removed since 0.1/);
-  await expect(diary.publishPack('pack: core\nversion: "0.2"')).rejects.toThrow(Invalid);
-  await expect(diary.publishPack('pack: yours\nversion: "0.1"')).rejects.toThrow(/must be called my/);
+  expect(await diary.addPack(MY_PACK)).toBe("my@0.1");
+  expect(await diary.addPack(`# only a comment\n${MY_PACK}`)).toBe("my@0.1");
+  await expect(diary.addPack(MY_PACK.replace("onto a box", "over a box"))).rejects.toThrow(/already here/);
+  await expect(diary.addPack(MY_PACK.replace('"0.1"', '"0.2"').replace("reps: count, ", ""))).rejects.toThrow(/removed since 0.1/);
+  await expect(diary.addPack(spec.packs.find((p) => /^pack: core$/m.test(p))!.replace(/^version: .*$/m, 'version: "0.2"'))).rejects.toThrow(/comes with the specification/);
 });
 
 test("changing the spec's file cannot change what was pinned", async () => {
@@ -66,13 +65,13 @@ test("changing the spec's file cannot change what was pinned", async () => {
 
 test("the export is valid and complete on its own", async () => {
   const { diary } = setup();
-  await diary.publishPack(MY_PACK);
+  await diary.addPack(MY_PACK);
   await diary.add(pullUps({ start: "2026-12-30T18:00+01:00", notes: "```\nyes: 27:30 # not a comment" }), [{ name: "no", exercise: "core/pull_up" }]);
   await diary.add(pullUps({ start: "2026-12-29", sport: "climbing", duration: 5400, entries: [
     { exercise: "climbing/finger_pull_up", tags: ["warmup"], sets: [{ reps: 5, edge_depth: 0.02 }, {}] },
     { group: [{ exercise: "climbing/boulder", sets: [{ grade: { scale: "my/my_gym", level: "blue" } }] }] },
   ] }));
-  await diary.publishPack(MY_PACK.replace('"0.1"', '"0.2"'));
+  await diary.addPack(MY_PACK.replace('"0.1"', '"0.2"'));
   await diary.add(pullUps({ start: "2026-12-31" }));
 
   const text = await diary.export();
@@ -126,4 +125,54 @@ test("speech to text is told your own exercise names", async () => {
   await diary.add({ id: "draft", start: "2026-12-30", entries: [{ exercise: "core/leg_extension", sets: [{ reps: 10 }] }] }, [{ name: "beinspark", exercise: "core/leg_extension" }]);
   await diary.transcribe(new Uint8Array(1), "audio/webm");
   expect(hint).toBe("beinspark, RPE");
+});
+
+const ROWING = `pack: rowing
+version: "0.1"
+exercises:
+  erg:
+    description: Rowing on a machine.
+    fields: {distance: distance, duration: time}
+`;
+
+test("packs can be added and turned off for new sessions", async () => {
+  const { diary, store } = setup();
+  await expect(diary.addPack("version: \"0.1\"\npacks: [core@0.1]\nsessions: []")).rejects.toThrow(/not a pack/);
+  await expect(diary.addPack("hello")).rejects.toThrow(Invalid);
+  expect(await diary.addPack(ROWING)).toBe("rowing@0.1");
+  const row = pullUps({ sport: "rowing", entries: [{ exercise: "rowing/erg", sets: [{ distance: 2000 }] }] });
+  const stored = await diary.add(row);
+
+  await diary.usePack("rowing", false);
+  expect((await diary.overview()).pins).not.toContain("rowing@0.1");
+  await expect(diary.add(row)).rejects.toThrow(Invalid);
+  // What is logged is still read, corrected and exported with it.
+  await diary.replace(stored.id, 1, { ...stored.session, notes: "Hard" });
+  expect(await diary.export()).toContain("Rowing on a machine.");
+
+  await diary.usePack("rowing", true);
+  expect((await diary.add(row)).logId).toBe(stored.logId);
+  await diary.usePack("rowing", false);
+  await diary.addPack(ROWING);
+  expect(await store.packsOff()).toEqual([]);
+  await expect(diary.usePack("nope", false)).rejects.toThrow(/no such pack/);
+});
+
+test("a pack that another one builds on stays", async () => {
+  const { diary } = setup();
+  await diary.addPack(MY_PACK);
+  for (const name of ["climbing", "football"]) await diary.usePack(name, false);
+  // my/my_gym is compared with climbing's grades.
+  expect((await diary.overview()).pins).toContain("climbing@0.1");
+  expect((await diary.overview()).pins).not.toContain("football@0.1");
+  await diary.usePack("my", false);
+  expect((await diary.overview()).pins).not.toContain("climbing@0.1");
+});
+
+test("the AI only sees packs in use", async () => {
+  const { diary, prompts } = setup([answer(), answer()]);
+  await diary.interpret(say("hello"), ZONE);
+  await diary.usePack("football", false);
+  await diary.interpret(say("hello"), ZONE);
+  expect(prompts.map((p) => p.system.includes("football/match"))).toEqual([true, false]);
 });

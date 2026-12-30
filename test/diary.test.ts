@@ -14,6 +14,18 @@ test("sessions get an ID, and two on one day differ", async () => {
   expect((await diary.add(pullUps({ sport: undefined }))).session.id).toBe("2026-12-30-session");
 });
 
+test("body weight said with a session is kept as a reading", async () => {
+  const { diary, store } = setup();
+  const start = "2026-12-30T17:30:00+01:00";
+  await expect(diary.add(pullUps(), [], 75)).rejects.toThrow(/time of day/);
+  await expect(diary.add(pullUps({ start }), [], -1)).rejects.toThrow(Invalid);
+  expect(await store.sessions()).toEqual([]);
+  const stored = await diary.add(pullUps({ start }), [], 75);
+  await diary.replace(stored.id, 1, stored.session, [], 76);
+  expect((await store.measurements()).map((m) => m.measurement)).toEqual([{ at: start, dimension: "body_mass", value: 76 }]);
+  expect((await diary.analytics("4w", ZONE)).totals.load).toBe(76 * 8);
+});
+
 test("nothing invalid is stored", async () => {
   const { diary, store } = setup();
   await expect(diary.add(pullUps({ entries: [{ exercise: "core/pull_up", sets: [{ load: 5 }] }] }))).rejects.toThrow(/entries\.0\.sets\.0\.load.*no field/);
@@ -67,7 +79,7 @@ test("the export is valid and complete on its own", async () => {
   const { diary } = setup();
   await diary.addPack(MY_PACK);
   await diary.add(pullUps({ start: "2026-12-30T18:00+01:00", notes: "```\nyes: 27:30 # not a comment" }), [{ name: "no", exercise: "core/pull_up" }]);
-  await diary.add(pullUps({ start: "2026-12-29", sport: "climbing", duration: 5400, entries: [
+  await diary.add(pullUps({ start: "2026-12-29", sport: "climbing", duration: 5400, effort: 4, entries: [
     { exercise: "climbing/finger_pull_up", tags: ["warmup"], sets: [{ reps: 5, edge_depth: 0.02 }, {}] },
     { group: [{ exercise: "climbing/boulder", sets: [{ grade: { scale: "my/my_gym", level: "blue" } }] }] },
   ] }));
@@ -104,7 +116,7 @@ test("HTTP", async () => {
   expect(created.status).toBe(201);
   const { id } = await created.json() as { id: string };
   expect((await send("POST", "/api/sessions", { session: pullUps() }, "text/plain")).status).toBe(415);
-  expect((await send("POST", "/api/sessions", { session: pullUps({ effort: 11 }) })).status).toBe(422);
+  expect((await send("POST", "/api/sessions", { session: pullUps({ effort: 6 }) })).status).toBe(422);
   expect((await send("POST", "/api/sessions", { session: 5 })).status).toBe(400);
   expect((await send("POST", "/api/interpret", { said: [{ from: "user", text: "x" }], timeZone: "Mars" })).status).toBe(400);
   expect((await send("PUT", `/api/sessions/${id}`, { session: pullUps({ effort: 5 }), revision: 1 })).status).toBe(200);

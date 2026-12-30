@@ -152,7 +152,7 @@ export class Diary {
     const { store, spec } = this.outside;
     const [{ packs }, logs, sessions, measurements] = await Promise.all([this.allPacks(), store.logs(), store.sessions(), store.measurements()]);
     const byLog = new Map(logs.map((l) => [l.id, definitionsFor(l.packs, packs)]));
-    return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, dimensions: spec.dimensions, period, today: dateIn(this.now(), timeZone) });
+    return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, loadOf: spec.loadOf, dimensions: spec.dimensions, period, today: dateIn(this.now(), timeZone) });
   }
 
   /** One session, as it is stored and with what its watch files recorded. */
@@ -164,12 +164,20 @@ export class Diary {
     return { stored, yaml: toYaml(stored.session), curves: recordings.filter((r) => r !== null).map((r) => curveOf(r)) };
   }
 
+  /** Body weight said along with a session, as the reading it is. */
+  private weighed({ start }: Session, value?: number): Measurement[] {
+    if (value === undefined) return [];
+    if (start.length <= 10) throw new Invalid([{ code: "start", where: "start", message: "needs a time of day when you give your body weight, since a reading has one. Add it, or leave the weight out." }]);
+    return [{ at: start, dimension: "body_mass", value }];
+  }
+
   /** Validate and store a new session. No AI is involved. */
-  async add(session: Session, aliases: Alias[] = []): Promise<StoredSession> {
+  async add(session: Session, aliases: Alias[] = [], bodyMass?: number): Promise<StoredSession> {
     const { store } = this.outside;
     const { packs } = await this.allPacks();
     const pins = await this.pinsOf(undefined, packs);
-    const problems = [...this.check(session, pins, packs, aliases), ...await this.checkFiles(session)];
+    const readings = this.weighed(session, bodyMass);
+    const problems = [...this.check(session, pins, packs, aliases), ...await this.checkFiles(session), ...this.validate(pins, packs, { measurements: readings })];
     if (problems.length) throw new Invalid(problems);
 
     const log = await this.openLog(pins, packs);
@@ -177,6 +185,7 @@ export class Diary {
     let stored: StoredSession | null = null;
     for (let n = 1; !stored; n++) stored = await store.addSession(log.id, { ...session, id: n === 1 ? base : `${base}-${n}` });
     for (const a of aliases) await store.putAlias(a);
+    await this.putMeasurements(log.id, readings);
     return stored;
   }
 
@@ -193,16 +202,19 @@ export class Diary {
   }
 
   /** Correct a session. It stays in its log, and is read with that log's packs. */
-  async replace(id: string, revision: number, session: Session, aliases: Alias[] = []): Promise<StoredSession> {
+  async replace(id: string, revision: number, session: Session, aliases: Alias[] = [], bodyMass?: number): Promise<StoredSession> {
     const { store } = this.outside;
     const before = await store.session(id);
     if (!before) throw new NotFound("This session no longer exists.");
     const { packs } = await this.allPacks();
-    const problems = [...this.check({ ...session, id: before.session.id }, await this.pinsOf(before.logId, packs), packs, aliases), ...await this.checkFiles(session)];
+    const pins = await this.pinsOf(before.logId, packs);
+    const readings = this.weighed(session, bodyMass);
+    const problems = [...this.check({ ...session, id: before.session.id }, pins, packs, aliases), ...await this.checkFiles(session), ...this.validate(pins, packs, { measurements: readings })];
     if (problems.length) throw new Invalid(problems);
     const stored = await store.replaceSession(id, revision, { ...session, id: before.session.id });
     if (!stored) throw new Conflict("This session was changed somewhere else. Reload and try again.");
     for (const a of aliases) await store.putAlias(a);
+    await this.putMeasurements(before.logId, readings);
     await this.tidyRecordings(before.session);
     return stored;
   }
@@ -253,7 +265,7 @@ export class Diary {
 
   /** Single readings, such as a morning's heart rate variability. Sending one again replaces it. */
   async addMeasurements(readings: (Measurement & { unit?: string })[]): Promise<StoredMeasurement[]> {
-    const { store, spec } = this.outside;
+    const { spec } = this.outside;
     const problems: Problem[] = [];
     const measurements = readings.map(({ unit, ...m }, i): Measurement => {
       try {
@@ -267,13 +279,16 @@ export class Diary {
     const pins = await this.pinsOf(undefined, packs);
     problems.push(...this.validate(pins, packs, { measurements }));
     if (problems.length) throw new Invalid(problems);
-    const log = await this.openLog(pins, packs);
+    return this.putMeasurements((await this.openLog(pins, packs)).id, measurements);
+  }
+
+  private async putMeasurements(logId: string, measurements: Measurement[]): Promise<StoredMeasurement[]> {
     const stored = measurements.map((measurement) => {
       const { at, dimension, source = "" } = measurement;
       const id = createHash("sha256").update(JSON.stringify([Date.parse(at), dimension, source])).digest("hex").slice(0, 16);
-      return { id, logId: log.id, measurement };
+      return { id, logId, measurement };
     });
-    for (const m of stored) await store.putMeasurement(m);
+    for (const m of stored) await this.outside.store.putMeasurement(m);
     return stored;
   }
 

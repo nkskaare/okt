@@ -19,7 +19,7 @@ export interface Open extends Draft {
 export async function interpret(open: Open | null, text: string): Promise<Open> {
   const said: Line[] = [...(open?.said ?? []), ...(open?.questions ?? []).map((q) => ({ from: "app" as const, text: q })), { from: "user" as const, text }];
   const draft = await api.interpret(said, open?.session, open?.stored?.logId);
-  return { ...draft, aliases: [...(open?.aliases ?? []).filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases], said, stored: open?.stored };
+  return { ...draft, bodyMass: draft.bodyMass ?? open?.bodyMass, aliases: [...(open?.aliases ?? []).filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases], said, stored: open?.stored };
 }
 export async function addFile(open: Open | null, file: File): Promise<Open> {
   const draft = await api.addRecording(file, open?.session, open?.stored?.logId);
@@ -36,9 +36,9 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
     setText("");
   });
   const save = () => run("Saving", async () => {
-    const { session, aliases, stored } = open;
-    if (stored) await api.replace(stored.id, stored.revision, session, aliases);
-    else await api.add(session, aliases);
+    const { session, aliases, bodyMass, stored } = open;
+    if (stored) await api.replace(stored.id, stored.revision, session, aliases, bodyMass);
+    else await api.add(session, aliases, bodyMass);
     setOpen(null);
     await onSaved();
   });
@@ -55,7 +55,8 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
       {open.problems.length > 0 && <ul className={cx(error, "list-disc pl-5")}>{open.problems.map((p, i) => <li key={i}>{p.where ? `${p.where}: ` : ""}{p.message}</li>)}</ul>}
       {open.unsaid.length > 0 && <div className={notice}>These numbers are not in your words. Check them:<ul className="list-disc pl-5">{open.unsaid.map((u) => <li key={u}>{u}</li>)}</ul></div>}
       <SessionEditor session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions}
-        onChange={(session) => setOpen({ ...open, session, problems: [] })} onAliases={(aliases) => setOpen({ ...open, aliases })} />
+        onChange={(session) => setOpen({ ...open, session, problems: [] })} onAliases={(aliases) => setOpen({ ...open, aliases })}
+        bodyMass={open.bodyMass} onBodyMass={(bodyMass) => setOpen({ ...open, bodyMass })} />
       {!asking && box}
       <div className="flex flex-wrap gap-2">
         <button className={asking ? undefined : primary} disabled={!!busy} onClick={save}>{busy === "Saving" ? "Saving…" : asking ? "Save without answering" : "Save"}</button>

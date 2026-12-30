@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Alias, Session } from "../src/core/types.ts";
+import { stampEnd } from "../src/core/sets.ts";
 import { instantIn } from "../src/core/time.ts";
 import { measure, metresBetween, type Point } from "../src/core/track.ts";
 import { api, timeZone } from "./api.ts";
@@ -8,6 +9,7 @@ import { useKept } from "./kept.ts";
 /** A voice or text message sent into the session. */
 export interface Message {
   id: string;
+  /** When the person began to say it, which is as close as we get to when the set ended. */
   at: number;
   /** Empty until a voice message is written down. */
   text: string;
@@ -26,12 +28,13 @@ export interface Live {
   paused: number;
   location: Location;
   session: Session;
+  bodyMass?: number;
   aliases: Alias[];
   questions: string[];
   unsaid: string[];
   messages: Message[];
   /** The session before the last message. */
-  before: Session | null;
+  before: Pick<Live, "session" | "bodyMass"> | null;
 }
 interface KnownPlace {
   name: string;
@@ -78,14 +81,15 @@ export function useLive() {
       // Reading takes a while. If a number was corrected by hand meanwhile, read it again with that in place.
       for (;;) {
         if (!stillOn()) return;
-        const { session, questions } = latest.current!;
+        const { session, bodyMass, questions } = latest.current!;
         const asked = [...questions, ...(message.about ? [`This is selected on screen: ${message.about}`] : [])];
         const draft = await api.interpret([...asked.map((q) => ({ from: "app" as const, text: q })), { from: "user", text }], session);
         if (!stillOn()) return;
         if (latest.current!.session !== session) continue;
         if (draft.problems.length) throw new Error(draft.problems.map((p) => p.message).join(" "));
         change((now) => ({
-          session: draft.session, before: session, questions: draft.questions, unsaid: draft.unsaid,
+          session: stampEnd(session, draft.session, instantIn(new Date(message.at), timeZone)), bodyMass: draft.bodyMass ?? bodyMass,
+          before: { session, bodyMass }, questions: draft.questions, unsaid: draft.unsaid,
           aliases: [...now.aliases.filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases],
         }));
         changeMessage(message.id, { status: "done" });
@@ -99,10 +103,10 @@ export function useLive() {
       });
   }, [live, turn, latest, change, changeMessage]);
 
-  const send = useCallback((what: string | Blob, about?: string) => {
+  const send = useCallback((what: string | Blob, about?: string, at = Date.now()) => {
     const id = crypto.randomUUID?.() ?? String(Date.now() + Math.random());
     if (typeof what !== "string") audio.current.set(id, what);
-    change((now) => ({ messages: [...now.messages, { id, at: Date.now(), text: typeof what === "string" ? what : "", about, status: "waiting" }] }));
+    change((now) => ({ messages: [...now.messages, { id, at, text: typeof what === "string" ? what : "", about, status: "waiting" }] }));
   }, [change]);
 
   return {
@@ -119,7 +123,7 @@ export function useLive() {
     resume: () => change((now) => (now.pausedAt ? { pausedAt: null, paused: now.paused + Date.now() - now.pausedAt } : {})),
     retry: (id: string) => changeMessage(id, { status: "waiting", error: undefined }),
     drop: (id: string) => change((now) => ({ messages: now.messages.filter((m) => m.id !== id) })),
-    undo: () => change((now) => (now.before ? { session: now.before, before: null, questions: [], unsaid: [], messages: now.messages.slice(0, -1) } : {})),
+    undo: () => change((now) => (now.before ? { session: now.before.session, bodyMass: now.before.bodyMass, before: null, questions: [], unsaid: [], messages: now.messages.slice(0, -1) } : {})),
     /** Remember where a place is, so it is filled in next time. */
     end: () => {
       const { place } = latest.current?.session ?? {};

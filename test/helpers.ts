@@ -15,7 +15,7 @@ export const answer = (over: Partial<Answer> = {}): Answer => ({
 });
 type AnswerEntry = Answer["entries"][number];
 export const entry = (exercise: string, sets: Record<string, string>[], over: Partial<AnswerEntry> = {}): AnswerEntry => ({
-  exercise, heard: "", tags: [], superset: "", effort: "", rest: none, notes: "",
+  exercise, heard: "", tags: [], superset: "", notes: "",
   // "35 kg" is a value and a unit, "my/my_gym:blue" a level on another scale.
   sets: sets.map((set) => ({
     values: Object.entries(set).map(([field, text]) => {

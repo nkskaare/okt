@@ -5,7 +5,7 @@ import type { Definitions } from "../src/core/definitions.ts";
 import { formatAmount } from "../src/core/units.ts";
 import { api, type Overview } from "./api.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
-import { showDay, showSensor, showSets, title, words } from "./show.ts";
+import { dimensionName, showDay, showRest, showSensor, showSets, title, words } from "./show.ts";
 import { IconButton } from "./IconButton.tsx";
 import { sportName } from "./sports.ts";
 import { cx, fields, heading, hint, notice, page, quiet, tag } from "./ui.ts";
@@ -39,8 +39,7 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit }: {
 }
 
 /** What people measure outside a session. The server accepts any numeric dimension. */
-const READINGS = ["heart_rate_variability", "heart_rate", "mass", "lactate", "glucose", "oxygen_saturation", "body_temperature"];
-const NAMES: Record<string, string> = { mass: "body weight" };
+const READINGS = ["heart_rate_variability", "heart_rate", "body_mass", "lactate", "glucose", "oxygen_saturation", "body_temperature"];
 
 function Readings({ overview: { dimensions }, busy, run }: { overview: Overview; busy: boolean; run: Run }) {
   const [readings, setReadings] = useState<StoredMeasurement[]>([]);
@@ -48,7 +47,7 @@ function Readings({ overview: { dimensions }, busy, run }: { overview: Overview;
   const [value, setValue] = useState<number>();
   const reload = useCallback(async () => setReadings(await api.measurements()), []);
   useEffect(() => void run("Loading", reload), [run, reload]);
-  const name = (d: string) => NAMES[d] ?? words(d);
+  const name = (d: string) => dimensionName(d);
   const unit = Object.keys(dimensions[dimension]?.units ?? {})[0] ?? "";
   return (
     <details className="grid gap-3 border-t border-line py-3">
@@ -80,19 +79,18 @@ export function SessionCard({ stored, definitions, overview, busy, onEdit, onDel
   const facts = [
     session.place,
     session.duration !== undefined && formatAmount(session.duration, "time", undefined, dimensions).text,
-    session.effort !== undefined && `effort ${session.effort}`,
-    session.body_mass !== undefined && `${session.body_mass} kg`,
+    session.effort !== undefined && ["effort", session.effort, dimensions.effort?.steps?.[session.effort - 1]].filter(Boolean).join(" "),
     ...(session.sensors ?? []).map((s) => showSensor(s, dimensions)),
     session.sensors?.some((s) => s.file) && "watch file",
   ].filter(Boolean);
   const show = (entry: Entry, key: number) => {
     if ("group" in entry) return <li key={key} className="grid justify-items-start gap-2 border-l-2 border-muted pl-3"><span className={tag}>Superset</span><ul className={ENTRIES}>{entry.group.map(show)}</ul></li>;
-    const more = [entry.effort !== undefined && `effort ${entry.effort}`, entry.rest !== undefined && `rest ${formatAmount(entry.rest, "time", undefined, dimensions).text}`].filter(Boolean);
+    const rest = showRest(entry.sets, dimensions);
     return (
       <li key={key}>
         <strong>{title(entry.exercise)}</strong>{entry.tags?.map((t) => <span className={cx(tag, "ml-2")} key={t}>{t}</span>)}
         <span className="flex flex-wrap gap-x-4">{showSets(entry.sets, definitions.exercise(entry.exercise), dimensions).map((line, i) => line && <span key={i}>{line}</span>)}</span>
-        {more.length > 0 && <small className="block">{more.join(" · ")}</small>}
+        {rest && <small className="block">{rest}</small>}
         {entry.notes && <em className="block text-sm">{entry.notes}</em>}
       </li>
     );

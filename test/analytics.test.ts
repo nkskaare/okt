@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { analyse, curveOf, oneRepMax, type Period } from "../src/core/analytics.ts";
+import { analyse, curveOf, oneRepMax, valueAt, type Period } from "../src/core/analytics.ts";
 import { Definitions } from "../src/core/definitions.ts";
 import { readPack } from "../src/core/packs.ts";
 import type { Session, StoredMeasurement } from "../src/core/types.ts";
@@ -8,7 +8,7 @@ import { spec } from "./helpers.ts";
 const definitions = new Definitions(spec.packs.map((p) => readPack(p).content));
 const run = (sessions: Omit<Session, "id">[], period: Period = "4w", measurements: StoredMeasurement[] = [], today = "2026-12-30") => analyse({
   sessions: sessions.map((s, i) => ({ id: String(i), logId: "l", revision: 1, session: { id: String(i), ...s } })),
-  measurements, definitionsOf: () => definitions, dimensions: spec.dimensions, period, today,
+  measurements, definitionsOf: () => definitions, loadOf: spec.loadOf, dimensions: spec.dimensions, period, today,
 });
 const squat = (start: string, ...sets: Record<string, number | string>[]) => ({ start, sport: "strength", entries: [{ exercise: "core/back_squat", sets }] });
 const metric = (a: ReturnType<typeof run>, exercise: string, id: string) => a.exercises.find((e) => e.exercise === exercise)?.metrics.find((m) => m.id === id);
@@ -95,4 +95,21 @@ test("a long recording is averaged, and holes stay holes", () => {
   expect(curve.times).toHaveLength(441);
   expect(curve.series.heart_rate![curve.times.indexOf(3000)]).toBeNull();
   expect(curve.series.heart_rate!.slice(3, 5)).toEqual([null, 100.5]);
+  const at = (instant: string) => valueAt(curve, "heart_rate", instant);
+  expect([at("2026-12-30T11:02:00+01:00"), at("2026-12-30T10:55:00Z"), at("2026-12-30T09:00:00Z"), at("2026-12-30T13:00:00Z")]).toEqual([100.5, null, null, null]);
+});
+
+test("bodyweight exercises count with the body weight of that day", () => {
+  const weighed = (at: string, value: number) => ({ id: at, logId: "other", measurement: { at, dimension: "body_mass", value } });
+  const pullUps = (start: string, ...sets: Record<string, number>[]) => ({ start, entries: [{ exercise: "core/pull_up", sets }] });
+  const sessions = [
+    pullUps("2026-12-14", { reps: 10 }, {}),
+    pullUps("2026-12-21T10:00:00+01:00", { reps: 1, added_load: 10 }, { reps: 2, added_load: -100 }),
+    pullUps("2026-12-22", { reps: 2 }),
+  ];
+  const a = run(sessions, "4w", [weighed("2026-12-22T20:00:00+01:00", 82), weighed("2026-12-21T10:00:00+01:00", 80), weighed("2026-12-21T10:00:01+01:00", 500)]);
+  expect(a.totals.load).toBe(90 + 164);
+  // The set without reps has nothing to leave out.
+  expect(a.unknownLoads).toBe(1);
+  expect(metric(a, "core/pull_up", "one_rep_max load")!.points.map((p) => p.value)).toEqual([90, 82 * (1 + 2 / 30)]);
 });

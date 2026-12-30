@@ -1,9 +1,10 @@
 import { useId, useState, type ReactNode } from "react";
-import type { Alias, Dimensions, Entry, ExerciseEntry, Field, PerformedSet, Sensor, Session, Value } from "../src/core/types.ts";
+import type { Alias, Dimensions, Effort, Entry, ExerciseEntry, Field, PerformedSet, Sensor, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
+import { repeatOf } from "../src/core/sets.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
-import { title, unitName, words } from "./show.ts";
+import { SIDES, title, unitName, words } from "./show.ts";
 import { cx, fields as fieldGrid, quiet, tag } from "./ui.ts";
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -120,6 +121,7 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
   const fields = Object.entries(exercise?.fields ?? {});
   const setSets = (sets: PerformedSet[]) => onChange(sets.length ? { ...entry, sets } : null);
   const name = title(entry.exercise);
+  const timed = entry.sets.some((s) => "end" in s);
   const warmup = entry.tags?.includes("warmup") ?? false;
   return (
     <section className="grid min-w-0 grid-cols-1 gap-1.5 border-t border-line pt-3" aria-label={name}>
@@ -137,6 +139,8 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
               <th />
               {fields.map(([field, spec]) => <th className={HEAD} key={field}>{title(field)} <small>{unitName(spec, dimensions)}</small></th>)}
               <th className={HEAD}>Side</th>
+              <th className={HEAD}>Rest after <small>min:s</small></th>
+              {timed && <th className={HEAD}>Finished</th>}
               <th />
             </tr>
           </thead>
@@ -149,7 +153,10 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
                   {fields.map(([field, spec]) => (
                     <td key={field}><ValueInput spec={spec} value={set[field]} label={`${name}, set ${i + 1}, ${words(field)}`} definitions={definitions} dimensions={dimensions} onChange={change(field)} /></td>
                   ))}
-                  <td><Choice label={`${name}, set ${i + 1}, side`} value={set.side as string} options={["left", "right", "both"]} onChange={change("side")} /></td>
+                  <td><Choice label={`${name}, set ${i + 1}, side`} value={set.side as string} options={SIDES} onChange={change("side")} /></td>
+                  <td><AmountInput label={`${name}, set ${i + 1}, rest after`} value={set.rest as number} dimension="time" dimensions={dimensions} onChange={change("rest")} /></td>
+                  {timed && <td><input type="time" step={1} className="w-40!" aria-label={`${name}, set ${i + 1}, finished`} value={String(set.end ?? "").slice(11, 19)} disabled={!set.end}
+                    onChange={(e) => change("end")(e.target.value && startOf(String(set.end).slice(0, 10), e.target.value, timeZone))} /></td>}
                   <td><button className={quiet} aria-label={`Remove set ${i + 1} of ${name}`} onClick={() => setSets(replaceAt(entry.sets, i, null))}>×</button></td>
                 </tr>
               );
@@ -157,10 +164,8 @@ function ExerciseEditor({ entry, onChange, definitions, dimensions }: Shared & {
           </tbody>
         </table>
       </div>
-      <button className={cx(quiet, "justify-self-start")} onClick={() => setSets([...entry.sets, { ...entry.sets.at(-1) }])}>+ Same set again</button>
-      <More label="Effort, rest, warm-up and notes" filled={has(entry, "effort", "rest", "tags", "notes")}>
-        <Labelled label="Effort 1–10"><AmountInput label={`${name}, effort`} value={entry.effort} dimension="effort" dimensions={dimensions} onChange={(v) => onChange(withKey(entry, "effort", v))} /></Labelled>
-        <Labelled label="Rest min:s"><AmountInput label={`${name}, rest`} value={entry.rest} dimension="time" dimensions={dimensions} onChange={(v) => onChange(withKey(entry, "rest", v))} /></Labelled>
+      <button className={cx(quiet, "justify-self-start")} onClick={() => setSets([...entry.sets, repeatOf(entry.sets.at(-1)!)])}>+ Same set again</button>
+      <More label="Warm-up and notes" filled={has(entry, "tags", "notes")}>
         <Labelled label="Warm-up"><input type="checkbox" checked={warmup} onChange={(e) => {
           const tags = [...(entry.tags ?? []).filter((t) => t !== "warmup"), ...(e.target.checked ? ["warmup"] : [])];
           onChange(withKey(entry, "tags", tags.length ? tags : undefined));
@@ -187,8 +192,10 @@ export function AddExercise({ definitions, onAdd, className }: { className?: str
   );
 }
 
-export function SessionEditor({ session, aliases, onChange, onAliases, ...shared }: Shared & {
+export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass, onBodyMass, ...shared }: Shared & {
   session: Session; aliases: Alias[]; onChange(session: Session): void; onAliases(aliases: Alias[]): void;
+  /** Body weight, which is saved as a reading and not in the session. */
+  bodyMass?: number; onBodyMass(value: number | undefined): void;
 }) {
   const { definitions, dimensions } = shared;
   const set = (key: string) => (value: unknown) => onChange(withKey(session, key, value));
@@ -206,11 +213,14 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
         <Labelled label="Start"><input type="time" value={time} onChange={(e) => setStart(date, e.target.value)} /></Labelled>
         <Labelled label="Sport"><input value={session.sport ?? ""} onChange={(e) => set("sport")(e.target.value)} /></Labelled>
       </div>
-      <More label="Place, length, body weight, effort, heart rate and notes" filled={has(session, "place", "duration", "body_mass", "effort", "sensors", "notes")}>
+      <More label="Place, length, body weight, effort, heart rate and notes" filled={bodyMass !== undefined || has(session, "place", "duration", "effort", "sensors", "notes")}>
         <Labelled label="Place"><input value={session.place ?? ""} onChange={(e) => set("place")(e.target.value)} /></Labelled>
         <Labelled label="Whole session min:s"><AmountInput label="Whole session" value={session.duration} dimension="time" dimensions={dimensions} onChange={set("duration")} /></Labelled>
-        <Labelled label="Body weight kg"><AmountInput label="Body weight" value={session.body_mass} dimension="mass" dimensions={dimensions} onChange={set("body_mass")} /></Labelled>
-        <Labelled label="Effort 1–10"><AmountInput label="Session effort" value={session.effort} dimension="effort" dimensions={dimensions} onChange={set("effort")} /></Labelled>
+        <Labelled label="Body weight kg"><AmountInput label="Body weight" value={bodyMass} dimension="body_mass" dimensions={dimensions} onChange={onBodyMass} /></Labelled>
+        <Labelled label="Effort"><select aria-label="Session effort" value={session.effort ?? ""} onChange={(e) => set("effort")(e.target.value ? Number(e.target.value) as Effort : undefined)}>
+          <option value="">–</option>
+          {dimensions.effort!.steps!.map((step, i) => <option key={step} value={i + 1}>{i + 1} {step}</option>)}
+        </select></Labelled>
         {sensors.map((s, i) => !s.file && (
           <fieldset className="min-w-0 [&>input]:w-[48%] [&>input+input]:ml-[4%]" key={i}>
             <legend className="text-xs text-muted">{title(s.dimension)}, average and max</legend>

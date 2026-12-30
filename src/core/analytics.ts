@@ -1,5 +1,7 @@
 import type { Definitions } from "./definitions.ts";
-import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Recording, StoredMeasurement, StoredSession } from "./types.ts";
+import type { Specification } from "./ports.ts";
+import { flatEntries } from "./sets.ts";
+import type { Dimensions, ExerciseEntry, PerformedSet, Recording, StoredMeasurement, StoredSession } from "./types.ts";
 import { dimensionOf } from "./units.ts";
 
 // Facts and simple sums. Every number can be traced to logged sets, and nothing
@@ -36,6 +38,8 @@ export interface Analytics {
   /** First day of each week or month. */
   buckets: string[];
   totals: Sums;
+  /** Sets of bodyweight exercises that are not in the load, since no body weight is known. */
+  unknownLoads: number;
   /** The same number of days before. Null when everything is shown. */
   before: Sums | null;
   sports: { sport: string; total: Sums; perBucket: Sums[] }[];
@@ -58,7 +62,6 @@ const none = (): Sums => ({ sessions: 0, time: 0, distance: 0, load: 0 });
 const add = (to: Sums, sums: Sums) => {
   for (const key of Object.keys(to) as Sum[]) to[key] += sums[key];
 };
-export const flatEntries = (entries: Entry[] = []): ExerciseEntry[] => entries.flatMap((e) => ("group" in e ? flatEntries(e.group) : [e]));
 const amount = (set: PerformedSet, field: string) => (typeof set[field] === "number" ? set[field] as number : undefined);
 /** With "both", the numbers are per side. */
 const sides = (set: PerformedSet) => (set.side === "both" ? 2 : 1);
@@ -69,7 +72,10 @@ export function oneRepMax(load: number, reps: number): number | null {
   return reps === 1 ? load : load * (1 + reps / 30);
 }
 
-function sumsOf({ session }: StoredSession, definitions: Definitions): Sums {
+/** Kilograms in one set of an exercise. Null if it is not known. */
+type LoadOf = (exercise: string, set: PerformedSet) => number | null;
+
+function sumsOf({ session }: StoredSession, definitions: Definitions, loadOf: LoadOf): Sums {
   const sums = { ...none(), sessions: 1 };
   let setTime = 0;
   for (const { exercise, sets } of flatEntries(session.entries)) {
@@ -81,18 +87,19 @@ function sumsOf({ session }: StoredSession, definitions: Definitions): Sums {
         if (dimensionOf(spec) === "distance") sums.distance += value * sides(set);
         if (dimensionOf(spec) === "time") setTime += value * sides(set);
       }
-      sums.load += liftedIn(set);
+      sums.load += liftedIn(set, loadOf(exercise, set));
     }
   }
   sums.time = session.duration ?? setTime;
   return sums;
 }
-const liftedIn = (set: PerformedSet) => (amount(set, "load") ?? 0) * (amount(set, "reps") ?? 0) * sides(set);
+/** More help than body weight lifts nothing. */
+const liftedIn = (set: PerformedSet, load: number | null) => Math.max(0, load ?? 0) * (amount(set, "reps") ?? 0) * sides(set);
 
 /** What can be followed over time for one exercise in one session. */
-function metricsOf(entries: ExerciseEntry[], definitions: Definitions, dimensions: Dimensions): (Omit<Metric, "points"> & { value: number })[] {
+function metricsOf(entries: ExerciseEntry[], definitions: Definitions, dimensions: Dimensions, loadOf: LoadOf): (Omit<Metric, "points"> & { value: number })[] {
   const { exercise } = entries[0]!;
-  const fields = definitions.exercise(exercise)?.fields ?? {};
+  const { fields = {}, bodyweight } = definitions.exercise(exercise) ?? {};
   const sets = entries.flatMap((e) => e.sets);
   const found: (Omit<Metric, "points"> & { value: number })[] = [];
   const best = (values: (number | null | undefined)[]) => {
@@ -103,9 +110,9 @@ function metricsOf(entries: ExerciseEntry[], definitions: Definitions, dimension
     if (value !== undefined) found.push({ id: [metric.kind, metric.field, metric.only].filter(Boolean).join(" "), ...metric, value });
   };
 
-  if ("load" in fields && "reps" in fields) {
-    push({ kind: "one_rep_max", field: "load", dimension: "mass" }, best(sets.map((s) => oneRepMax(amount(s, "load") ?? 0, amount(s, "reps") ?? 0))));
-    push({ kind: "load_lifted", field: "load", dimension: "mass" }, sets.reduce((n, s) => n + liftedIn(s), 0) || undefined);
+  if (("load" in fields || bodyweight) && "reps" in fields) {
+    push({ kind: "one_rep_max", field: "load", dimension: "mass" }, best(sets.map((s) => oneRepMax(loadOf(exercise, s) ?? 0, amount(s, "reps") ?? 0))));
+    push({ kind: "load_lifted", field: "load", dimension: "mass" }, sets.reduce((n, s) => n + liftedIn(s, loadOf(exercise, s)), 0) || undefined);
   }
   if ("distance" in fields && "duration" in fields) {
     const timed = sets.filter((s) => amount(s, "distance") && amount(s, "duration"));
@@ -157,8 +164,14 @@ function paceAndPulse({ session }: StoredSession): { pace: number; heartRate: nu
   return heartRate && distance ? { pace: time / distance * 1000, heartRate } : null;
 }
 
-export function analyse({ sessions, measurements, definitionsOf, dimensions, period, today }: {
-  sessions: StoredSession[]; measurements: StoredMeasurement[]; definitionsOf(logId: string): Definitions; dimensions: Dimensions; period: Period; today: string;
+/** The latest reading at or before the start, or on or before the day if there is no time. Readings are oldest first. */
+function bodyMassAt(start: string, readings: StoredMeasurement[]): number | null {
+  const before = (at: string) => (start.length > 10 ? Date.parse(at) <= Date.parse(start) : at.slice(0, 10) <= start);
+  return readings.findLast(({ measurement: m }) => m.dimension === "body_mass" && before(m.at))?.measurement.value ?? null;
+}
+
+export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensions, period, today }: {
+  sessions: StoredSession[]; measurements: StoredMeasurement[]; definitionsOf(logId: string): Definitions; loadOf: Specification["loadOf"]; dimensions: Dimensions; period: Period; today: string;
 }): Analytics {
   const dayOf = (s: StoredSession) => s.session.start.slice(0, 10);
   const dated = sessions.filter((s) => dayOf(s) <= today).sort((a, b) => (a.session.start < b.session.start ? -1 : 1));
@@ -172,6 +185,7 @@ export function analyse({ sessions, measurements, definitionsOf, dimensions, per
   for (let at = bucketOf(from); at <= today; at = bucket === "week" ? addDays(at, 7) : bucketOf(addDays(at, 32))) buckets.push(at);
 
   const totals = none();
+  let unknownLoads = 0;
   const before = period === "all" ? null : none();
   const beforeFrom = addDays(from, -(daysBetween(from, today) + 1));
   const sports = new Map<string, { total: Sums; perBucket: Sums[] }>();
@@ -183,12 +197,18 @@ export function analyse({ sessions, measurements, definitionsOf, dimensions, per
     const date = dayOf(stored);
     if (date < from && (!before || date < beforeFrom)) continue;
     const definitions = definitionsOf(stored.logId);
-    const sums = sumsOf(stored, definitions);
+    const bodyMass = bodyMassAt(stored.session.start, taken);
+    const load: LoadOf = (id, set) => {
+      const exercise = definitions.exercise(id);
+      return exercise ? loadOf(exercise, set, bodyMass) : null;
+    };
+    const sums = sumsOf(stored, definitions, load);
     if (date < from) {
       add(before!, sums);
       continue;
     }
     add(totals, sums);
+    if (bodyMass === null) unknownLoads += flatEntries(stored.session.entries).reduce((n, e) => n + (definitions.exercise(e.exercise)?.bodyweight ? e.sets.filter((s) => amount(s, "reps")).length : 0), 0);
     const sport = stored.session.sport ?? "";
     if (!sports.has(sport)) sports.set(sport, { total: none(), perBucket: buckets.map(none) });
     add(sports.get(sport)!.total, sums);
@@ -202,7 +222,7 @@ export function analyse({ sessions, measurements, definitionsOf, dimensions, per
       if (!exercises.has(exercise)) exercises.set(exercise, { sessions: 0, metrics: new Map() });
       const known = exercises.get(exercise)!;
       known.sessions++;
-      for (const { value, ...metric } of metricsOf(entries, definitions, dimensions)) {
+      for (const { value, ...metric } of metricsOf(entries, definitions, dimensions, load)) {
         if (!known.metrics.has(metric.id)) known.metrics.set(metric.id, { ...metric, points: [] });
         const kept = known.metrics.get(metric.id)!;
         // A newer pack version may have more levels, so an index means what it did in its own version.
@@ -222,7 +242,7 @@ export function analyse({ sessions, measurements, definitionsOf, dimensions, per
 
   const readings = Map.groupBy(taken.filter((m) => m.measurement.at.slice(0, 10) >= from), (m) => m.measurement.dimension);
   return {
-    from, to: today, bucket, buckets, totals, before,
+    from, to: today, bucket, buckets, totals, unknownLoads, before,
     sports: [...sports].map(([sport, s]) => ({ sport, ...s })).sort((a, b) => b.total.sessions - a.total.sessions || (a.sport < b.sport ? -1 : 1)),
     exercises: [...exercises].map(([exercise, e]) => ({ exercise, sessions: e.sessions, metrics: [...e.metrics.values()] }))
       .sort((a, b) => b.sessions - a.sessions || (a.exercise < b.exercise ? -1 : 1)),
@@ -261,4 +281,11 @@ export function curveOf({ id, start, times, series }: Recording, points = 600): 
       return known.length ? Number((known.reduce((a, b) => a + b, 0) / known.length).toPrecision(4)) : null;
     })])),
   };
+}
+
+/** What was recorded at an instant. Null outside the recording or during a pause. */
+export function valueAt(curve: Curve, dimension: string, instant: string): number | null {
+  const at = (Date.parse(instant) - Date.parse(curve.start)) / 1000;
+  const i = curve.times.findLastIndex((t) => t <= at);
+  return i >= 0 && at < curve.times[i]! + curve.step ? curve.series[dimension]?.[i] ?? null : null;
 }

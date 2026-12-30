@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Keyboard, MapPin, MapPinOff, MessageSquareText, Mic, Minus, Pause, Pencil, Play, Plus, Route, Square, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
+import { isBlank } from "../src/core/sets.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { toGpx } from "../src/core/track.ts";
 import { api, type Overview } from "./api.ts";
@@ -11,7 +12,7 @@ import type { Run } from "./Logs.tsx";
 import { useKept } from "./kept.ts";
 import { Meter, MessageBox } from "./MessageBox.tsx";
 import { addFile, FileButton, interpret, type Open } from "./Review.tsx";
-import { showValue, title, unitName, words } from "./show.ts";
+import { fieldOf, showValue, title, unitName, words } from "./show.ts";
 import { IconButton } from "./IconButton.tsx";
 import { sportId, sportName, suggestSports } from "./sports.ts";
 import { useVoice } from "./voice.ts";
@@ -134,7 +135,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
   const entry = selected && all.find((e) => e.path.join() === selected.path.join())?.entry;
   const set = selected && entry?.sets[selected.set];
   const about = selected && set ? `${title(entry.exercise)}, set ${selected.set + 1}, ${words(selected.field)}` : undefined;
-  const voice = useVoice((audio) => { setVoiceError(""); send(audio, about); setSelected(null); }, setVoiceError);
+  const voice = useVoice((audio, startedAt) => { setVoiceError(""); send(audio, about, startedAt); setSelected(null); }, setVoiceError);
   const sets = all.reduce((n, e) => n + e.entry.sets.length, 0);
   useEffect(() => void bottom.current?.scrollIntoView({ block: "end" }), [sets]);
 
@@ -155,7 +156,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
     const end = live.pausedAt ?? Date.now();
     let done: Open = {
       session: { ...session, duration: Math.round((end - live.startedAt) / 1000) },
-      questions, aliases: live.aliases, unsaid: live.unsaid, problems: [], said: messages.map((m) => ({ from: "user", text: m.text })),
+      bodyMass: live.bodyMass, questions, aliases: live.aliases, unsaid: live.unsaid, problems: [], said: messages.map((m) => ({ from: "user", text: m.text })),
     };
     if (withRoute && live.location === "route" && track.segments.flat().length > 1) {
       setRouteFailed(true);
@@ -203,18 +204,18 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
         {all.map(({ entry: e, path }) => {
           const fields = definitions.exercise(e.exercise)?.fields ?? {};
           const used = Object.keys(fields).filter((f) => e.sets.some((s) => f in s));
-          const shown = [...(used.length ? used : Object.keys(fields).slice(0, 2)), ...(e.sets.some((s) => "side" in s) ? ["side"] : [])];
+          const shown = [...(used.length ? used : Object.keys(fields).slice(0, 2)), ...["side", "rest"].filter((f) => e.sets.some((s) => f in s))];
           const name = title(e.exercise);
           return (
             <table className="w-full" key={path.join()}>
-              <thead><tr><th scope="col" className="py-1 pr-2.5 text-left align-bottom font-semibold">{name}{path.length > 1 && <small> superset</small>}</th>{shown.map((f) => <th scope="col" className="py-1 pr-2.5 text-right align-bottom text-xs font-normal text-muted" key={f}>{words(f)} <small>{unitName(fields[f], dimensions)}</small></th>)}</tr></thead>
+              <thead><tr><th scope="col" className="py-1 pr-2.5 text-left align-bottom font-semibold">{name}{path.length > 1 && <small> superset</small>}</th>{shown.map((f) => <th scope="col" className="py-1 pr-2.5 text-right align-bottom text-xs font-normal text-muted" key={f}>{words(f)} <small>{unitName(fieldOf(definitions.exercise(e.exercise), f), dimensions)}</small></th>)}</tr></thead>
               <tbody>{e.sets.map((s, i) => (
                 <tr key={i} className="border-t border-line">
                   <th scope="row" className="text-left font-normal text-muted">{i + 1}</th>
                   {shown.map((f) => {
                     const on = selected?.path.join() === path.join() && selected.set === i && selected.field === f;
-                    const missing = !Object.keys(s).length && f === shown[0];
-                    const value = s[f] === undefined ? (missing ? "?" : "–") : showValue(s[f], fields[f], dimensions);
+                    const missing = isBlank(s) && f === shown[0];
+                    const value = s[f] === undefined ? (missing ? "?" : "–") : showValue(s[f], fieldOf(definitions.exercise(e.exercise), f), dimensions);
                     return (
                       <td key={f} className="text-right"><button className={cx("min-w-16 border-transparent bg-transparent px-2.5 text-right text-lg aria-pressed:border-accent aria-pressed:bg-panel", missing && question)} aria-pressed={on} aria-label={`${name}, set ${i + 1}, ${words(f)}: ${s[f] === undefined ? "unknown" : value}`}
                         onClick={() => setSelected(on ? null : { path, set: i, field: f, original: s[f] })}>{value}</button></td>
@@ -283,7 +284,7 @@ function Correct({ name, heard, value, field, exercise, definitions, dimensions,
   name: string; heard?: string; value: Value | undefined; field: string; exercise: string; definitions: Definitions; dimensions: Dimensions;
   onChange(value: Value | undefined): void; onUndo(): void; onClose(): void; onDelete(): void;
 }) {
-  const spec = field === "side" ? { dimension: "label", values: ["left", "right", "both"] } : definitions.exercise(exercise)!.fields[field]!;
+  const spec = fieldOf(definitions.exercise(exercise), field)!;
   const dimension = dimensionOf(spec);
   const numeric = dimension !== "label" && dimension !== "level";
   const showAs = typeof spec === "object" && "show_as" in spec ? spec.show_as : undefined;

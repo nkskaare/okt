@@ -82,6 +82,10 @@ Any other server with an OpenAI-style `/audio/transcriptions` works too. Browser
 
 Keyboard dictation and tools such as Wispr Flow type straight into the text box, so they need none of this.
 
+### When a set was finished
+
+While a session is being recorded, a message that adds one set also notes when it was finished: the moment you began to speak, or sent the text. A message with several sets notes nothing, since only you know when each of them was. Nor does anything logged afterwards. You can correct or clear the time before saving.
+
 ### Location
 
 Chosen when you start a session, and remembered for each sport:
@@ -123,12 +127,12 @@ If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 **Analytics** shows sessions, time, distance and load lifted for 4 weeks, 13 weeks, a year or everything, next to the same number of days before. Below that are:
 
 - each week or month, by sport
-- one exercise over time, such as estimated one-rep max, pace, total reps or hardest grade
+- one exercise over time, such as estimated one-rep max (bodyweight exercises use your latest weight under **Readings**), pace, total reps or hardest grade
 - pace against average heart rate
 - readings with their 7 day mean
 - sets by body part
 
-Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. The charts are drawn with [Observable Plot](https://observablehq.com/plot/), which is built on D3. A session with a watch file also shows its curves, such as heart rate.
+Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. The charts are drawn with [Observable Plot](https://observablehq.com/plot/), which is built on D3. A session with a watch file also shows its curves, such as heart rate, and marks when each set was finished.
 
 ### Exercise packs
 
@@ -217,7 +221,7 @@ The AI is never trusted to get the format right. Each message goes through these
 1. **Ask.** The request has the rules, every exercise and field in the packs that are on, the units, your remembered names, the session so far and what was said.
 2. **Constrain.** `Answer`, a zod schema, is the one definition of the reply. It is sent as a JSON Schema, and Claude and most OpenAI-style servers hold the model to it while it writes.
 3. **Check the shape.** The reply is parsed with the same schema, in case the server ignored it.
-4. **Convert.** The reply has amounts as they were said, such as "35" and "kg". Code turns them into stored units.
+4. **Convert.** The reply has amounts as they were said, such as "35" and "kg". Code turns them into stored units, and an effort of 7 out of 10 into 4 out of 5. The AI never sees when sets were finished, and code puts that back.
 5. **Validate.** The specification's validator checks that every exercise, field, unit and level exists in the packs.
 6. **Retry once.** If step 3, 4 or 5 finds a problem, the AI gets its answer back with the list of problems.
 7. **Point out guesses.** Numbers that are not in your words are listed for you to check.

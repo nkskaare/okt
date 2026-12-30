@@ -10,6 +10,7 @@ import type { Session } from "./core/types.ts";
 // Only the outline. The spec's validator checks what is inside a session.
 const session = z.looseObject({ id: z.string(), start: z.string() }).transform((s) => s as unknown as Session);
 const aliases = z.array(z.strictObject({ name: z.string().trim().min(1).max(100), exercise: z.string() })).max(50).default([]);
+const bodyMass = z.number().positive().optional();
 const revision = z.coerce.number().int();
 const timeZone = z.string().refine((zone) => {
   try {
@@ -59,12 +60,12 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   app.post("/api/transcribe", async (c) =>
     c.json({ text: await diary.transcribe(new Uint8Array(await c.req.arrayBuffer()), c.req.header("content-type")!) }));
   app.post("/api/sessions", async (c) => {
-    const body = z.object({ session, aliases }).parse(await c.req.json());
-    return c.json(await diary.add(body.session, body.aliases), 201);
+    const body = z.object({ session, aliases, bodyMass }).parse(await c.req.json());
+    return c.json(await diary.add(body.session, body.aliases, body.bodyMass), 201);
   });
   app.put("/api/sessions/:id", async (c) => {
-    const body = z.object({ session, aliases, revision }).parse(await c.req.json());
-    return c.json(await diary.replace(c.req.param("id"), body.revision, body.session, body.aliases));
+    const body = z.object({ session, aliases, bodyMass, revision }).parse(await c.req.json());
+    return c.json(await diary.replace(c.req.param("id"), body.revision, body.session, body.aliases, body.bodyMass));
   });
   app.delete("/api/sessions/:id", async (c) => {
     await diary.delete(c.req.param("id"), revision.parse(c.req.query("revision")));

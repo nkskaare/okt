@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const BARS = 48;
 
-/** One voice message at a time. `levels` is how loud the microphone has been, newest last. */
-export function useVoice(onMessage: (audio: Blob) => void, onError: (message: string) => void) {
+/** One voice message at a time, passed on with when the person began to speak. `levels` is how loud the microphone has been, newest last. */
+export function useVoice(onMessage: (audio: Blob, startedAt: number) => void, onError: (message: string) => void) {
   const [levels, setLevels] = useState<number[] | null>(null);
   const stop = useRef<((send: boolean) => void) | null>(null);
   const callbacks = useRef({ onMessage, onError });
@@ -36,13 +36,14 @@ export function useVoice(onMessage: (audio: Blob) => void, onError: (message: st
         void context.close();
         stop.current = null;
         setLevels(null);
-        if (send) callbacks.current.onMessage(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+        if (send) callbacks.current.onMessage(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }), startedAt);
       };
       stop.current = (wanted) => {
         send = wanted;
         if (recorder.state !== "inactive") recorder.stop();
       };
       setLevels([]);
+      const startedAt = Date.now();
       recorder.start();
     } catch (e) {
       stop.current = null;

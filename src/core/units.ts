@@ -1,4 +1,4 @@
-import type { Dimensions, Field } from "./types.ts";
+import type { Dimensions, Effort, Field } from "./types.ts";
 
 export const dimensionOf = (field: Field) => (typeof field === "string" ? field : field.dimension);
 
@@ -31,7 +31,20 @@ export function parseAmount(text: string, dimension: string, unit: string, dimen
   return tidy(value * factor + offset);
 }
 
-/** The opposite: how to show a stored number, and in which unit. */
+/** Effort as said: a whole step, its name such as "hard", or a rating out of 10. */
+export function parseEffort(text: string, dimensions: Dimensions): Effort {
+  const steps = dimensions.effort!.steps!;
+  const clean = text.trim().toLowerCase();
+  const named = steps.indexOf(clean) + 1;
+  const [, value, outOfTen] = clean.match(/^(\d+(?:[.,]\d+)?)( ?\/ ?10)?$/) ?? [];
+  const number = named || Number(value?.replace(",", "."));
+  // The spec's conversion. A bare 6 to 10 can only be out of ten.
+  const effort = outOfTen || (number > steps.length && number <= 10) ? Math.ceil(number / 2) : number;
+  if (!Number.isInteger(effort) || effort < 1 || effort > steps.length) throw new Error(`"${text}" is not an effort from 1 to ${steps.length}`);
+  return effort as Effort;
+}
+
+/** The opposite of parseAmount: how to show a stored number, and in which unit. */
 export function formatAmount(value: number, dimension: string, showAs: string | undefined, dimensions: Dimensions) {
   if (dimension === "time" && !showAs) {
     const whole = Math.floor(value);

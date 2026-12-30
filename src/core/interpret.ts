@@ -1,7 +1,8 @@
 import { z } from "zod";
-import type { Alias, Dimensions, Entry, ExerciseEntry, PerformedSet, Problem, Sensor, Session } from "./types.ts";
+import type { Alias, Dimensions, Entry, ExerciseEntry, Field, PerformedSet, Problem, Sensor, Session } from "./types.ts";
 import type { Definitions } from "./definitions.ts";
-import { dimensionOf, parseAmount } from "./units.ts";
+import { flatEntries, isBlank, keepEnds, repeatOf, withoutEnds } from "./sets.ts";
+import { dimensionOf, parseAmount, parseEffort } from "./units.ts";
 import { startOf } from "./time.ts";
 import { toYaml } from "./yaml.ts";
 
@@ -27,8 +28,6 @@ export const Answer = z.strictObject({
     heard: z.string(),
     tags: z.array(z.string()),
     superset: z.string(),
-    effort: z.string(),
-    rest: Amount,
     notes: z.string(),
     sets: z.array(z.strictObject({
       values: z.array(z.strictObject({ field: z.string(), value: z.string(), unit: z.string(), scale: z.string() })),
@@ -57,6 +56,8 @@ export interface Draft {
   questions: string[];
   aliases: Alias[];
   problems: Problem[];
+  /** Body weight in kilograms, if they said it. It is saved as a reading. */
+  bodyMass?: number;
   /** Numbers that are not in the user's own words. Worth a second look. */
   unsaid: string[];
 }
@@ -71,8 +72,8 @@ export function sameAgain(said: Line[], current?: Session): Session | null {
   const last = current?.entries?.at(-1);
   if (!AGAIN.test(text) || !last || "group" in last) return null;
   const set = last.sets.at(-1);
-  if (!set || !Object.keys(set).length) return null;
-  return { ...current!, entries: [...current!.entries!.slice(0, -1), { ...last, sets: [...last.sets, { ...set }] }] };
+  if (!set || isBlank(set)) return null;
+  return { ...current!, entries: [...current!.entries!.slice(0, -1), { ...last, sets: [...last.sets, repeatOf(set)] }] };
 }
 
 export const answerSchema = () => {
@@ -87,8 +88,8 @@ const EXAMPLE: Answer = {
   date: "", time: "", sport: "strength", place: "", duration: nothing, body_mass: nothing, effort: "", notes: "",
   sensors: [],
   entries: [
-    { exercise: "core/back_squat", heard: "squats 3 sets of 5 at 80 kilos", tags: [], superset: "", effort: "", rest: nothing, notes: "", sets: [squat, squat, squat] },
-    { exercise: "core/push_up", heard: "some push-ups", tags: [], superset: "", effort: "", rest: nothing, notes: "", sets: [{ values: [] }] },
+    { exercise: "core/back_squat", heard: "squats 3 sets of 5 at 80 kilos", tags: [], superset: "", notes: "", sets: [squat, squat, squat] },
+    { exercise: "core/push_up", heard: "some push-ups", tags: [], superset: "", notes: "", sets: [{ values: [] }] },
   ],
   aliases: [],
 };
@@ -106,11 +107,13 @@ Rules:
 - One object in "sets" per set: "10 reps, 2 sets" gives two. One boulder, route, run or interval is one set.
 - For a field on a scale, "value" is the level. "scale" is "" for the field's own scale, or the full ID of another one, such as a gym's colours.
 - "side" is an extra field on any set, with the value left, right or both. With both, the numbers are per side.
+- "rest" is an extra field on any set, with a unit of time: the pause after that set. "90 seconds between sets" goes on every set but the last.
 - Assistance on a body-weight exercise is a negative added_load.
 - "heard" is the person's own words for that entry, copied exactly.
 - "superset" is a short label shared by neighbouring entries done as a superset or circuit, otherwise "".
 - "tags" holds "warmup" for warm-ups, otherwise it is empty.
-- "effort" is 1 to 10, only when they gave a number. "rest" is the usual pause between sets.
+- "effort" is how hard the whole session felt, only if they said so: 1 active rest, 2 easy, 3 medium, 4 hard, 5 max. Give the number or the name. If they rated it out of 10, or as RPE, write it as said, such as "7/10". If they are between two, ask which. How hard one exercise felt goes in its "notes".
+- "body_mass" is what the person weighs, if they said it. What they lifted is never that.
 - An average or maximum from a watch, such as pulse, goes in "sensors" with the dimension's name.
 - "notes" is for remarks that fit nowhere else, such as "my knee hurt". Put it on the entry it is about, or on the session.
 - "date" is YYYY-MM-DD and "time" is the 24-hour start time HH:MM. Work out "yesterday" from today's date. Leave "date" as "" if no day was mentioned, and "time" as "" if no time was.
@@ -150,7 +153,7 @@ export function userPrompt({ said, current, aliases, today }: Context, previous?
   const weekday = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
   const parts = [`Today is ${weekday} ${today}.`];
   if (aliases.length) parts.push(`Aliases:\n${aliases.map((a) => `${a.name} = ${a.exercise}`).join("\n")}`);
-  if (current) parts.push(`Current session:\n${toYaml(current)}`);
+  if (current) parts.push(`Current session:\n${toYaml(withoutEnds(current))}`);
   parts.push(`Conversation:\n${said.map((l) => `${l.from === "user" ? "Person" : "You asked"}: ${l.text}`).join("\n")}`);
   if (previous) {
     parts.push(`Your previous answer was rejected:\n${JSON.stringify(previous.answer)}\n\nProblems:\n${previous.problems.map((p) => `- ${p.where}: ${p.message}`).join("\n")}\n\nFix them. If you cannot without guessing, leave the value out and ask.`);
@@ -174,7 +177,7 @@ export function toDraft(answer: Answer, context: Context): Draft {
     value.trim() ? attempt(where, () => parseAmount(value, dimension, unit.trim(), dimensions)) : undefined;
 
   const words = said.filter((l) => l.from === "user").map((l) => l.text).join("\n");
-  const earlier = current ? toYaml(current) : "";
+  const earlier = current ? toYaml(withoutEnds(current)) : "";
 
   const readSet = (where: string, exercise: string, values: Answer["entries"][number]["sets"][number]["values"]) => {
     const fields = definitions.exercise(exercise)?.fields ?? {};
@@ -182,7 +185,7 @@ export function toDraft(answer: Answer, context: Context): Draft {
     for (const { field, value, unit, scale } of values) {
       if (!value.trim()) continue;
       const at = `${where}.${field}`;
-      const spec = Object.hasOwn(fields, field) ? fields[field] : undefined;
+      const spec: Field | undefined = field === "rest" ? "time" : Object.hasOwn(fields, field) ? fields[field] : undefined;
       const dimension = spec && dimensionOf(spec);
       if (field in performed) {
         problems.push({ code: "draft", where: at, message: "is given twice in one set" });
@@ -210,8 +213,6 @@ export function toDraft(answer: Answer, context: Context): Draft {
       exercise: e.exercise.trim(),
       heard,
       tags: e.tags.length ? [...new Set(e.tags)] : undefined,
-      effort: amount(`${where}.effort`, e.effort, "effort", ""),
-      rest: amount(`${where}.rest`, e.rest.value, "time", e.rest.unit),
       notes: e.notes,
       sets: e.sets.length ? e.sets.map((s, j) => readSet(`${where}.sets.${j}`, e.exercise.trim(), s.values)) : [{}],
     });
@@ -229,7 +230,8 @@ export function toDraft(answer: Answer, context: Context): Draft {
     max: amount(`sensors.${i}.max`, s.max, s.dimension, ""),
   }));
 
-  const session: Session = clean({
+  const bodyMass = amount("body_mass", answer.body_mass.value, "body_mass", answer.body_mass.unit);
+  const drafted: Session = clean({
     id: current?.id ?? "draft",
     start: attempt("start", () => {
       if (!answer.date && !answer.time && current) return current.start;
@@ -241,16 +243,19 @@ export function toDraft(answer: Answer, context: Context): Draft {
     sport: answer.sport.trim() || current?.sport,
     place: answer.place.trim() || current?.place,
     duration: amount("duration", answer.duration.value, "time", answer.duration.unit),
-    body_mass: amount("body_mass", answer.body_mass.value, "mass", answer.body_mass.unit),
-    effort: amount("effort", answer.effort, "effort", ""),
+    planned: current?.planned,
+    effort: answer.effort.trim() ? attempt("effort", () => parseEffort(answer.effort, dimensions)) : undefined,
     notes: answer.notes,
     // Recordings are not the AI's to change, and what they measured needs no second sensor.
     sensors: atLeastOne([...recorded, ...sensors.filter((s) => !recorded.some((r) => r.dimension === s.dimension))]),
     entries: atLeastOne(entries),
   });
 
+  const session = current ? keepEnds(current, drafted) : drafted;
+
   return {
     session,
+    ...(bodyMass !== undefined && { bodyMass }),
     questions: answer.questions.filter((q) => q.trim()),
     aliases: answer.aliases.filter((a) => a.name.trim() && definitions.exercise(a.exercise)),
     problems,
@@ -290,7 +295,7 @@ function findUnsaid(session: Session, answer: Answer, words: string, earlier: st
 
   const found = new Set<string>();
   const check = (label: string, value: string, unit: string) => {
-    const amount = value.trim().replace(",", ".").replace(/^[-+]/, "");
+    const amount = value.trim().replace(",", ".").replace(/^[-+]/, "").replace(/ ?\/ ?10$/, "");
     if (!/^\d/.test(amount) || Number(amount) === 0) return;
     if (!said.has(amount.includes(":") ? amount : String(Number(amount)))) found.add(`${label}: ${value}${unit ? ` ${unit}` : ""}`);
   };
@@ -300,8 +305,6 @@ function findUnsaid(session: Session, answer: Answer, words: string, earlier: st
   for (const s of answer.sensors) for (const key of ["average", "max"] as const) check(`${s.dimension} ${key}`, s[key], "");
   for (const e of answer.entries) {
     const name = e.exercise.split("/").at(-1)!.replaceAll("_", " ");
-    check(`${name}, effort`, e.effort, "");
-    check(`${name}, rest`, e.rest.value, e.rest.unit);
     for (const { values } of e.sets) {
       for (const v of values) if (!v.scale && !isLevel(session, e.exercise, v)) check(`${name}, ${v.field.replaceAll("_", " ")}`, v.value, v.unit);
     }
@@ -311,6 +314,5 @@ function findUnsaid(session: Session, answer: Answer, words: string, earlier: st
 
 /** Levels such as "6A" are checked against their scale instead. */
 function isLevel(session: Session, exercise: string, value: { field: string; value: string }): boolean {
-  const flat = (entries: Entry[]): ExerciseEntry[] => entries.flatMap((e) => ("group" in e ? flat(e.group) : [e]));
-  return flat(session.entries ?? []).some((e) => e.exercise === exercise && e.sets.some((s) => typeof s[value.field] === "string"));
+  return flatEntries(session.entries).some((e) => e.exercise === exercise && e.sets.some((s) => typeof s[value.field] === "string"));
 }

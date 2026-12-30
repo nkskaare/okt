@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatAmount, parseAmount } from "../src/core/units.ts";
+import { formatAmount, parseAmount, parseEffort } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
 import { MY_PACK, ZONE, answer, entry, say, setup, spec } from "./helpers.ts";
 
@@ -14,6 +14,11 @@ test("amounts that cannot be read are refused", () => {
   for (const [text, dimension, unit] of [["a few", "count", ""], ["5", "mass", "stone"], ["27:30", "mass", ""], ["1e3", "count", ""], ["5", "count", "kg"]] as const) {
     expect(() => parseAmount(text, dimension, unit, spec.dimensions)).toThrow();
   }
+});
+
+test("effort is a step, its name, or a rating out of 10", () => {
+  for (const [said, stored] of [["4", 4], ["Hard", 4], ["active rest", 1], ["7/10", 4], ["4 / 10", 2], ["8", 4], ["10", 5]] as const) expect(parseEffort(said, spec.dimensions)).toBe(stored);
+  for (const said of ["3.5", "0", "11", "tough", "", "0/10"]) expect(() => parseEffort(said, spec.dimensions)).toThrow();
 });
 
 test("shown amounts read back the same", () => {
@@ -43,25 +48,26 @@ describe("words to a draft", () => {
 
   test("everything a session can hold", async () => {
     const { diary } = setup([answer({
-      date: "2026-12-29", time: "17:30", sport: "climbing", duration: { value: "1.5", unit: "h" }, body_mass: { value: "75", unit: "kg" }, effort: "7",
+      date: "2026-12-29", time: "17:30", sport: "climbing", duration: { value: "1.5", unit: "h" }, body_mass: { value: "75", unit: "kg" }, effort: "7/10",
       sensors: [{ dimension: "heart_rate", average: "150", max: "", source: "watch" }],
       entries: [
         entry("climbing/boulder", [{ grade: "my/my_gym:blue", attempts: "3", result: "send" }], { tags: ["warmup"] }),
-        entry("climbing/finger_pull_up", [{ reps: "5", edge_depth: "20 mm" }], { superset: "a", rest: { value: "2", unit: "min" }, effort: "8", notes: "Elbow hurt" }),
+        entry("climbing/finger_pull_up", [{ reps: "5", edge_depth: "20 mm", rest: "2 min" }], { superset: "a", notes: "Elbow hurt" }),
         entry("core/pull_up", [{ reps: "8", added_load: "-20 kg", side: "both" }], { superset: "a" }),
       ],
     })]);
     await diary.addPack(MY_PACK);
-    const text = "yesterday 17:30, 1.5 h, 75 kg, effort 7, pulse 150, blue on try 3, 5 on 20 mm, rest 2 min, effort 8, 8 with 20 kg help";
-    const { session, problems, unsaid } = await diary.interpret(say(text), ZONE);
+    const text = "yesterday 17:30, 1.5 h, 75 kg, effort 7 of 10, pulse 150, blue on try 3, 5 on 20 mm, rest 2 min, 8 with 20 kg help";
+    const { session, bodyMass, problems, unsaid } = await diary.interpret(say(text), ZONE);
     expect(problems).toEqual([]);
     expect(unsaid).toEqual([]);
+    expect(bodyMass).toBe(75);
     expect(session).toMatchObject({
-      start: "2026-12-29T17:30+01:00", duration: 5400, body_mass: 75, effort: 7,
+      start: "2026-12-29T17:30+01:00", duration: 5400, effort: 4,
       sensors: [{ dimension: "heart_rate", average: 150, source: "watch" }],
       entries: [
         { exercise: "climbing/boulder", tags: ["warmup"], sets: [{ grade: { scale: "my/my_gym", level: "blue" }, attempts: 3, result: "send" }] },
-        { group: [{ rest: 120, effort: 8, notes: "Elbow hurt", sets: [{ reps: 5, edge_depth: 0.02 }] }, { sets: [{ reps: 8, added_load: -20, side: "both" }] }] },
+        { group: [{ notes: "Elbow hurt", sets: [{ reps: 5, edge_depth: 0.02, rest: 120 }] }, { sets: [{ reps: 8, added_load: -20, side: "both" }] }] },
       ],
     });
   });
@@ -135,4 +141,17 @@ test("\"same again\" repeats the last set without an AI", async () => {
   await expect(diary.interpret(say("same again but four"), ZONE, current)).rejects.toThrow();
   await expect(diary.interpret(say("same again"), ZONE)).rejects.toThrow();
   await expect(diary.interpret(say("same again"), ZONE, { ...current, entries: [{ exercise: "core/pull_up", sets: [{}] }] })).rejects.toThrow();
+});
+
+test("the AI neither sees nor loses when sets ended, or what was planned", async () => {
+  const [first, second] = ["2026-12-30T17:35:00+01:00", "2026-12-30T17:38:00+01:00"];
+  const current = { id: "draft", start: "2026-12-30T17:30:12+01:00", planned: "winter/legs", entries: [{ exercise: "core/back_squat", sets: [{ reps: 5, load: 80, end: first }, { reps: 5, load: 80, end: second }] }] };
+  const { diary, prompts } = setup([answer({ entries: [entry("core/back_squat", [{ reps: "5", load: "80 kg" }, { reps: "4", load: "80 kg" }, { reps: "3" }])] })]);
+  const { session, problems } = await diary.interpret(say("the last was 4, then 3"), ZONE, current);
+  expect(problems).toEqual([]);
+  expect(session).toMatchObject({ planned: "winter/legs", entries: [{ sets: [{ reps: 5, load: 80, end: first }, { reps: 4, load: 80, end: second }, { reps: 3 }] }] });
+  expect((session.entries![0] as { sets: object[] }).sets[2]).toEqual({ reps: 3 });
+  expect(prompts[0]!.user).not.toContain("17:35");
+  // The same again was done at another time.
+  expect((await diary.interpret(say("same again"), ZONE, current)).session.entries).toEqual([{ exercise: "core/back_squat", sets: [...current.entries[0]!.sets, { reps: 5, load: 80 }] }]);
 });

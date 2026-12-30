@@ -1,8 +1,17 @@
 import type { Dimensions, Exercise, Field, PerformedSet, Sensor, Value } from "../src/core/types.ts";
+import { repeatOf } from "../src/core/sets.ts";
 import { dimensionOf, formatAmount } from "../src/core/units.ts";
 
 export const words = (id: string) => id.split("/").at(-1)!.replaceAll("_", " ");
 export const title = (id: string) => words(id).replace(/^./, (c) => c.toUpperCase());
+
+/** The name of a dimension, as people say it. */
+export const dimensionName = (id: string) => (id === "body_mass" ? "Body weight" : title(id));
+
+export const SIDES = ["left", "right", "both"];
+/** What a field of a set holds. Two are the same for every exercise. */
+export const fieldOf = (exercise: Exercise | undefined, field: string): Field | undefined =>
+  (field === "side" ? { dimension: "label", values: SIDES } : field === "rest" ? "time" : exercise?.fields[field]);
 
 /** Fields whose value says enough without the name. */
 const SELF_EXPLAINING = new Set(["load", "duration", "distance", "grade", "result"]);
@@ -35,12 +44,19 @@ export function unitName(spec: Field | undefined, dimensions: Dimensions): strin
 export function showSets(sets: PerformedSet[], exercise: Exercise | undefined, dimensions: Dimensions): string[] {
   const lines: { text: string; times: number }[] = [];
   for (const set of sets) {
-    const text = Object.entries(set).map(([f, v]) => describe(f, v, exercise, dimensions)).join(" · ");
+    const text = Object.entries(repeatOf(set)).map(([f, v]) => describe(f, v, exercise, dimensions)).join(" · ");
     const last = lines.at(-1);
     if (last?.text === text) last.times++;
     else lines.push({ text, times: 1 });
   }
   return lines.map(({ text, times }) => (text ? (times > 1 ? `${times} × ${text}` : text) : times > 1 ? `${times} sets` : ""));
+}
+
+/** "rest 1:30", or "rest 1:30–2:00" if it varied. Empty if none was given. */
+export function showRest(sets: PerformedSet[], dimensions: Dimensions): string {
+  const rests = sets.flatMap((s) => (typeof s.rest === "number" ? s.rest : []));
+  if (!rests.length) return "";
+  return `rest ${[...new Set([Math.min(...rests), Math.max(...rests)])].map((r) => formatAmount(r, "time", undefined, dimensions).text).join("–")}`;
 }
 
 /** "heart rate 140 bpm average, 160 bpm max". Empty for a recording without either. */

@@ -46,20 +46,27 @@ export interface Point {
 export const Numbers = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
   <details>
     <summary>Table</summary>
-    <div className="mt-2 max-h-80 overflow-auto"><table className="text-sm">
-      <thead><tr>{head.map((h, i) => <th key={i} className={cx(CELL, "font-normal text-muted")}>{h}</th>)}</tr></thead>
-      <tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className={CELL}>{cell}</td>)}</tr>)}</tbody>
-    </table></div>
+    <div className="mt-2 max-h-80 overflow-auto"><Table head={head} rows={rows} /></div>
   </details>
+);
+export const Table = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
+  <table className="text-sm">
+    <thead><tr>{head.map((h, i) => <th key={i} className={cx(CELL, "font-normal text-muted")}>{h}</th>)}</tr></thead>
+    <tbody>{rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} className={CELL}>{cell}</td>)}</tr>)}</tbody>
+  </table>
 );
 const CELL = "border-b border-line py-1 pr-5 text-right whitespace-nowrap first:text-left";
 
+const NO_MARKS: number[] = [];
+
 /** One series over time, or against another number. The chosen point is written out above it. */
-export function Chart({ title, name, note, points, y, x, line = false, dots = true, reversed = false, column = "Date" }: {
+export function Chart({ title, name, note, points, y, x, line = false, dots = true, reversed = false, column = "Date", marks = NO_MARKS }: {
   title: ReactNode; name: string; note?: ReactNode; points: Point[]; y: Display;
   /** Seconds, dates or plain numbers with this unit. */
   x: { kind: "seconds" | "date" | "number"; unit?: string; domain?: [Date, Date]; ticks?: "monday" | "month" };
   line?: boolean; dots?: boolean; reversed?: boolean; column?: string;
+  /** Seconds to draw a line at. Keep it the same array while nothing changes. */
+  marks?: number[];
 }) {
   const [picked, setPicked] = useState<Point | null>(null);
   const options = useMemo((): Plot.PlotOptions => {
@@ -73,6 +80,7 @@ export function Chart({ title, name, note, points, y, x, line = false, dots = tr
       x: { ...(x.kind === "seconds" ? secondsScale : x.kind === "date" ? { type: "utc" } : { tickFormat: (v: number) => `${v} ${x.unit}` }), domain: x.domain, ticks: x.ticks, label: null, inset: 6 },
       y: { ...(y.time ? secondsScale : { tickFormat: (v: number) => y.format(v) }), reverse: reversed, label: null, grid: true, ticks: 5, inset: 8, nice: false },
       marks: [
+        Plot.ruleX(marks.map(seconds), { stroke: INK.light }),
         line || averaged ? Plot.line(points, { ...at, ...(averaged && { y: (p: Point) => onY(p.mean) }), stroke: INK.data, strokeWidth: 2 }) : null,
         dots ? Plot.dot(points.filter((p) => !outline(p)), { ...at, r: 4, fill: INK.data, stroke: INK.background }) : null,
         dots ? Plot.dot(points.filter(outline), { ...at, r: averaged ? 2.5 : 4, fill: INK.background, stroke: INK.data }) : null,
@@ -81,7 +89,7 @@ export function Chart({ title, name, note, points, y, x, line = false, dots = tr
         Plot.dot(points, point({ ...at, r: 5, fill: INK.data, stroke: INK.text, strokeWidth: 2 })),
       ],
     };
-  }, [points, y, x, line, dots, reversed]);
+  }, [points, y, x, line, dots, reversed, marks]);
   // The newest is shown until another is chosen.
   const shown = picked && points.includes(picked) ? picked : points.findLast((p) => p.y !== null);
   if (!shown) return null;

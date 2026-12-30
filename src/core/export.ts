@@ -1,6 +1,7 @@
-import type { Alias, Dimensions, Entry, ExerciseEntry, Log, Pack, Recording, StoredMeasurement, StoredSession } from "./types.ts";
+import type { Alias, Dimensions, Log, Pack, Recording, StoredMeasurement, StoredSession } from "./types.ts";
 import { Definitions } from "./definitions.ts";
 import { intervalTable, recordingFile } from "./recordings.ts";
+import { flatEntries } from "./sets.ts";
 import { dimensionOf } from "./units.ts";
 import { toYaml } from "./yaml.ts";
 
@@ -56,11 +57,11 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
 
     for (const session of own) {
       if (session.duration !== undefined) usedDimensions.add("time");
-      if (session.body_mass !== undefined) usedDimensions.add("mass");
+      if (session.effort !== undefined) usedDimensions.add("effort");
       for (const s of session.sensors ?? []) usedDimensions.add(s.dimension);
-      for (const entry of flatten(session.entries ?? [])) {
+      for (const entry of flatEntries(session.entries)) {
         keep("exercises", entry.exercise);
-        if (entry.rest !== undefined) usedDimensions.add("time");
+        if (entry.sets.some((s) => "rest" in s)) usedDimensions.add("time");
         for (const set of entry.sets) for (const v of Object.values(set)) if (typeof v === "object") keep("scales", v.scale);
       }
     }
@@ -77,7 +78,7 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
 
   const days = sessions.map((s) => s.session.start.slice(0, 10)).sort();
   const units = Object.entries(dimensions).filter(([name]) => usedDimensions.has(name)).map(([name, d]) => {
-    const unit = d.numeric === false ? "a name, not a number" : Object.keys(d.units ?? {})[0] ?? (name === "effort" ? "1 (easiest) to 10 (hardest)" : "number");
+    const unit = d.numeric === false ? "a name, not a number" : Object.keys(d.units ?? {})[0] ?? (d.steps ? d.steps.map((s, i) => `${i + 1} ${s}`).join(", ") : "number");
     return `| \`${name}\` | ${unit} | ${d.adds_up ? "yes" : "no"} |`;
   });
 
@@ -100,12 +101,14 @@ The person wants insight into their training and tips for progressing.
 
 - **Sessions** are in the order they started. \`start\` is only a date when the time of day is not known. \`duration\` is the whole session with breaks, so never add it to the duration of sets.
 - **Entries** hold one exercise and its sets, one item per set. A \`group\` is a superset or circuit. The tag \`warmup\` marks a warm-up.
-- **\`effort\`** is how hard it felt, from 1 to 10, for the whole session or the whole exercise.
-- **\`rest\`** is the usual pause between sets, in seconds.
+- **\`effort\`** is how hard the whole session felt, from 1 to 5. It is a feeling, so keep it apart from heart rate.
+- **\`rest\`** is the pause after a set, in seconds. **\`end\`** is when a set was finished, and is only there for sets logged as they were done. Where \`rest\` is missing, it is the next set's \`end\` minus its \`duration\`, minus this set's \`end\`.
+- **\`planned\`** names the planned session it was. The plan is not in this file.
 - **\`heard\`** is what the entry was made from.
 - **\`side: both\`** means the numbers apply to each side.
 - **\`sensors\`** hold what a watch measured over the session.${recordings.length ? " \`average\` and \`max\` are the watch's own. A \`file\` is found under Recordings." : ""}${measurements.length ? "\n- **\`measurements\`** are single readings outside sessions, such as in the morning." : ""}
 - **Exercises** such as \`core/pull_up\` are defined under Definitions, in the pack before the slash. \`packs\` says which version of each pack a log uses, so the same ID can have more fields in one log than in another.
+- **Load** of an exercise with \`bodyweight\` is \`body_mass * bodyweight + added_load\`, with the latest \`body_mass\` under \`measurements\` at or before the session. Without one the load is unknown. For other exercises it is \`load\`.
 - **Levels** such as grades are only ordered: they have no size, and differences between them mean nothing. A scale's \`levels\` run from easiest to hardest, and \`roughly\` gives the matching range on another scale.
 ${logBlocks.length > 1 ? "- **Several logs** are one history. A new one starts when a pack gets a new version.\n" : ""}
 Values are always in these units, whatever \`show_as\` says:
@@ -142,8 +145,6 @@ Each row is the plain average of the samples in ${minutes === 1 ? "one minute" :
 
 ${[line(["From minute", ...dimensions]), line(["---", ...dimensions.map(() => "---")]), ...rows.map((r) => line(r))].join("\n")}`;
 }
-
-export const flatten = (entries: Entry[]): ExerciseEntry[] => entries.flatMap((e) => ("group" in e ? flatten(e.group) : [e]));
 
 const fence = (yaml: string) => {
   // Notes may contain backticks, so use a longer fence than any in the text.

@@ -1,4 +1,4 @@
-import type { Alias, Dimensions, FrozenPack, Log, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
+import type { Alias, Dimensions, Exercise, FrozenPack, Log, PerformedSet, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
 
 // Everything the core needs from outside. Each port has its adapters in
 // src/adapters, and src/main.ts chooses between them.
@@ -44,6 +44,8 @@ export interface Specification {
   dimensions: Dimensions;
   /** YAML text of every published pack version. */
   packs: string[];
+  /** Kilograms lifted in one set, by the spec's formula. Null if it is not known. */
+  loadOf(exercise: Exercise, set: PerformedSet, bodyMass: number | null): number | null;
   /** Check one YAML file, looking up definitions in the given packs. */
   validate(yaml: string, packs: string[]): Problem[];
 }

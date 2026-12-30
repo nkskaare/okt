@@ -7,7 +7,7 @@ import { Labelled } from "./Editor.tsx";
 import { useKept } from "./kept.ts";
 import type { Run } from "./Logs.tsx";
 import { displayOf, hours, levelDisplay, number, shortDay } from "./scale.ts";
-import { title, words } from "./show.ts";
+import { dimensionName, title, words } from "./show.ts";
 import { sportName } from "./sports.ts";
 import { cx, heading, hint, page, section } from "./ui.ts";
 
@@ -53,7 +53,8 @@ function Content({ a, overview }: { a: Analytics; overview: Overview }) {
   return (
     <>
       <section className={section}>
-        <p className={hint}>{shortDay(a.from, true)} to {shortDay(a.to, true)}{a.before && `, compared with the ${days} days before`}. Load lifted is load × reps, warm-ups included.</p>
+        <p className={hint}>{shortDay(a.from, true)} to {shortDay(a.to, true)}{a.before && `, compared with the ${days} days before`}. Load lifted is load × reps, warm-ups included.
+          {a.unknownLoads > 0 && ` ${a.unknownLoads} ${a.unknownLoads === 1 ? "set of a bodyweight exercise is" : "sets of bodyweight exercises are"} left out, since your body weight was not known. Add it under Readings in Logs.`}</p>
         <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-4">{SUMS.map(({ id, name, unit, show }) => (
           <div key={id}><dt className="text-xs text-muted">{name}</dt><dd className="text-[1.75rem] leading-9 font-medium">{show(a.totals[id])} <small>{unit}</small></dd>{a.before && <dd><small>{show(a.before[id])} before</small></dd>}</div>
         ))}</dl>
@@ -75,7 +76,7 @@ function dateAxis({ from, to }: Analytics): DateAxis {
 }
 
 function Reading({ dimension, points, overview, x }: Analytics["readings"][number] & { overview: Overview; x: DateAxis }) {
-  const name = dimension === "mass" ? "Body weight" : title(dimension);
+  const name = dimensionName(dimension);
   const shown = useMemo(() => points.map((p): Point => ({ x: new Date(p.at), y: p.value, mean: p.mean, label: shortDay(p.at, true) })), [points]);
   const y = useMemo(() => displayOf(dimension, undefined, overview.dimensions, 0), [dimension, overview]);
   return <section className={section}><Chart title={<h2>{name}</h2>} name={name} x={x} y={y} points={shown} note="Dots are readings. The line is the mean of the last 7 days." /></section>;
@@ -138,6 +139,8 @@ function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: Da
   const [metricId, setMetricId] = useKept("metric", "");
   const exercises = a.exercises.filter((e) => e.metrics.length);
   const exercise = exercises.find((e) => e.exercise === name) ?? exercises[0]!;
+  const [pack, id] = exercise.exercise.split("/") as [string, string];
+  const bodyweight = overview.latest.find((p) => p.pack === pack)?.exercises?.[id]?.bodyweight;
   const metric = exercise.metrics.find((m) => m.id === metricId) ?? exercise.metrics[0]!;
   const y = useMemo(() => {
     const most = Math.max(...metric.points.map((p) => p.value));
@@ -156,7 +159,7 @@ function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: Da
         </select></Labelled>
       </div>
       <Chart key={`${exercise.exercise} ${metric.id}`} title={<h2>{title(exercise.exercise)}</h2>} name={`${title(exercise.exercise)}, ${metricName(metric)}`}
-        note={`${METRIC_NOTES[metric.kind] ?? "Per session."} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
+        note={`${METRIC_NOTES[metric.kind] ?? "Per session."}${metric.field === "load" && bodyweight ? ` The load is ${bodyweight * 100}% of your body weight, plus what you added.` : ""} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
     </section>
   );
 }

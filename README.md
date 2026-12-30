@@ -143,7 +143,7 @@ If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 
 ### Analytics
 
-**Analytics** has a tab for everything and one for each of the sports you do most. Each tab is a view with its own period: 4 weeks, 13 weeks, a year, everything or the dates you choose. With the buttons beside the tabs you can add, change, move and delete views, and choose for each:
+**Analytics** has a tab for everything and one for each of the sports you do most. Each tab is a view with its own period: 4 weeks, 3 months (13 whole weeks), a year, everything or the dates you choose. With the buttons beside the tabs you can add, change, move and delete views, and choose for each:
 
 - which sports it is about, such as all kinds of skiing in one
 - which charts it has, and in which order. There can be several of the same, such as one for each lift

@@ -17,7 +17,7 @@ import { cx, heading, hint, page, primary, section } from "./ui.ts";
 import { ViewEditor } from "./ViewEditor.tsx";
 import { defaultViews, newId, sportsBy, viewOf } from "./views.ts";
 
-const PERIODS: [Period, string][] = [["4w", "4 weeks"], ["13w", "13 weeks"], ["1y", "1 year"], ["all", "All"]];
+const PERIODS: [Period, string][] = [["4w", "4 weeks"], ["13w", "3 months"], ["1y", "1 year"], ["all", "All"]];
 const SUMS: { id: Sum; name: string; unit: string; show(value: number): string }[] = [
   { id: "sessions", name: "Sessions", unit: "", show: number },
   { id: "time", name: "Time", unit: "h:min", show: hours },

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Plus, X } from "lucide-react";
 import type { Panel, View } from "../src/core/views.ts";
 import { Labelled } from "./Editor.tsx";
 import { IconButton } from "./IconButton.tsx";
@@ -10,6 +10,8 @@ import { newId, PANELS } from "./views.ts";
 
 /** Those that would be the same twice. */
 const ONCE: Panel["kind"][] = ["totals", "pace", "readings"];
+
+const PILL = "relative flex min-h-11 items-center gap-1.5 rounded-full border border-muted pr-4 pl-3 has-checked:border-accent has-checked:bg-accent has-checked:text-on-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-accent";
 
 export function ViewEditor({ view, sports, onSave, onCancel, onDelete, onMove }: {
   view: View; sports: string[]; onSave(view: View): void; onCancel(): void;
@@ -35,9 +37,10 @@ export function ViewEditor({ view, sports, onSave, onCancel, onDelete, onMove }:
       </section>
       <fieldset className={section}>
         <legend className="float-left font-semibold">Sports</legend>
-        <div className="clear-left flex flex-wrap gap-x-6">{known.map((sport) => (
-          <label key={sport} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={draft.sports.includes(sport)}
-            onChange={(e) => change({ sports: e.target.checked ? [...draft.sports, sport] : draft.sports.filter((s) => s !== sport) })} />{sportName(sport)}</label>
+        <div className="clear-left flex flex-wrap gap-2">{known.map((sport) => (
+          <label key={sport} className={PILL}><input type="checkbox" className="absolute inset-0 size-full cursor-pointer opacity-0" checked={draft.sports.includes(sport)}
+            onChange={(e) => change({ sports: e.target.checked ? [...draft.sports, sport] : draft.sports.filter((s) => s !== sport) })} />
+            {draft.sports.includes(sport) ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}{sportName(sport)}</label>
         ))}</div>
         <p className={hint}>{draft.sports.length ? "Only sessions of the sports you chose." : "None chosen, so all sessions are shown."}</p>
       </fieldset>

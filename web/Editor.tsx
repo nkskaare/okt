@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { Angry, Check, Frown, Laugh, Meh, Pencil, Plus, Smile, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { Alias, Dimensions, Effort, Entry, ExerciseEntry, Field, PerformedSet, Sensor, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import { asTag, repeatOf } from "../src/core/sets.ts";
@@ -204,7 +204,15 @@ export function AddExercise({ definitions, onAdd, className }: { className?: str
   );
 }
 
-const FACES = [Laugh, Smile, Meh, Frown, Angry];
+const OPEN_EYES = "M9 9.5h.01M15 9.5h.01";
+/** From zen to a wide grin. Hard is not sad. Drawn to match the other icons. */
+const FACES = [
+  "M6.75 10q1.25 1.25 2.5 0M14.75 10q1.25 1.25 2.5 0M9.5 15q2.5 1 5 0",
+  `${OPEN_EYES}M9 14.25q3 1.75 6 0`,
+  `${OPEN_EYES}M8 14s1.5 2.25 4 2.25S16 14 16 14`,
+  `${OPEN_EYES}M7.5 13.25h9a4.5 4.5 0 0 1-9 0Z`,
+  "M6.75 9.75q1.25-2 2.5 0M14.75 9.75q1.25-2 2.5 0M6.5 12.75h11a5.5 5.5 0 0 1-11 0ZM7.25 15.25h9.5",
+];
 /** How hard the session felt. Tapping the chosen one again clears it. */
 function EffortPicker({ value, steps, onChange }: { value: Effort | undefined; steps: string[]; onChange(value: Effort | undefined): void }) {
   return (
@@ -212,12 +220,11 @@ function EffortPicker({ value, steps, onChange }: { value: Effort | undefined; s
       <span className="block text-xs text-muted">How hard was it?</span>
       <div className="mt-1 grid grid-cols-5 gap-1.5">
         {steps.map((step, i) => {
-          const Face = FACES[i]!;
           const chosen = value === i + 1;
           return (
             <button key={step} type="button" aria-pressed={chosen} onClick={() => onChange(chosen ? undefined : i + 1 as Effort)}
               className={cx("grid min-w-0 justify-items-center gap-1 px-0 py-2 text-xs", chosen ? "border-accent bg-accent font-semibold text-on-accent" : "border-line bg-transparent text-muted")}>
-              <Face size={28} strokeWidth={1.75} aria-hidden="true" />{step}
+              <svg viewBox="0 0 24 24" className="size-8 fill-none stroke-current stroke-[1.5]" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d={FACES[i]} /></svg>{step}
             </button>
           );
         })}

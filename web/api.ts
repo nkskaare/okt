@@ -1,4 +1,4 @@
-import type { Alias, Dimensions, Log, Pack, Session, StoredSession } from "../src/core/types.ts";
+import type { Alias, Dimensions, Log, Measurement, Pack, Session, StoredMeasurement, StoredSession } from "../src/core/types.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
 
 export interface Overview {
@@ -18,7 +18,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     response = await fetch(`/api${path}`, {
       method,
-      ...(body instanceof Blob ? { body, headers: { "content-type": body.type || "audio/webm" } }
+      ...(body instanceof Blob ? { body, headers: { "content-type": body.type } }
         : body !== undefined && { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
     });
   } catch {
@@ -36,7 +36,15 @@ export const api = {
   overview: () => call<Overview>("GET", "/overview"),
   sessions: (limit: number) => call<StoredSession[]>("GET", `/sessions?limit=${limit}`),
   interpret: (said: Line[], current?: Session, logId?: string) => call<Draft>("POST", "/interpret", { said, timeZone, current, logId }),
-  transcribe: (audio: Blob) => call<{ text: string }>("POST", "/transcribe", audio),
+  transcribe: (audio: Blob) => call<{ text: string }>("POST", "/transcribe", audio.type ? audio : new Blob([audio], { type: "audio/webm" })),
+  /** Stores the file, and gives a draft with it: a new one, or the current session. */
+  addRecording: async (file: File, current?: Session, logId?: string) => {
+    const { id } = await call<{ id: string }>("POST", "/recordings", new Blob([file], { type: "application/octet-stream" }));
+    return call<Draft>("POST", `/recordings/${id}/draft`, { timeZone, current, logId });
+  },
+  measurements: () => call<StoredMeasurement[]>("GET", "/measurements?limit=10"),
+  addMeasurement: (measurement: Measurement) => call<StoredMeasurement[]>("POST", "/measurements", { measurements: [measurement] }),
+  deleteMeasurement: (id: string) => call<void>("DELETE", `/measurements/${id}`),
   add: (session: Session, aliases: Alias[]) => call<StoredSession>("POST", "/sessions", { session, aliases }),
   replace: (id: string, revision: number, session: Session, aliases: Alias[]) => call<StoredSession>("PUT", `/sessions/${id}`, { session, revision, aliases }),
   remove: (id: string, revision: number) => call<void>("DELETE", `/sessions/${id}?revision=${revision}`),

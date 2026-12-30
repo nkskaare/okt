@@ -1,4 +1,4 @@
-import type { Dimensions, Exercise, PerformedSet, Value } from "../src/core/types.ts";
+import type { Dimensions, Exercise, PerformedSet, Sensor, Value } from "../src/core/types.ts";
 import { dimensionOf, formatAmount } from "../src/core/units.ts";
 
 export const words = (id: string) => id.split("/").at(-1)!.replaceAll("_", " ");
@@ -28,6 +28,16 @@ export function showSets(sets: PerformedSet[], exercise: Exercise | undefined, d
     else lines.push({ text, times: 1 });
   }
   return lines.map(({ text, times }) => (text ? (times > 1 ? `${times} × ${text}` : text) : times > 1 ? `${times} sets` : ""));
+}
+
+/** "heart rate 140 bpm average, 160 bpm max". Empty for a recording without either. */
+export function showSensor(sensor: Sensor, dimensions: Dimensions): string {
+  const amounts = (["average", "max"] as const).flatMap((key) => {
+    if (sensor[key] === undefined) return [];
+    const { text, unit } = formatAmount(sensor[key], sensor.dimension, sensor.dimension === "speed" ? "km/h" : undefined, dimensions);
+    return `${Number(Number(text).toFixed(1))} ${unit} ${key}`;
+  });
+  return amounts.length ? `${words(sensor.dimension)} ${amounts.join(", ")}` : "";
 }
 
 export function showDay(start: string): string {

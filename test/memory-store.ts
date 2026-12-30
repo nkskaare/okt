@@ -1,5 +1,6 @@
 import type { DiaryStore } from "../src/core/ports.ts";
-import type { Alias, FrozenPack, Log, StoredSession } from "../src/core/types.ts";
+import { recordingFile } from "../src/core/recordings.ts";
+import type { Alias, FrozenPack, Log, Recording, StoredMeasurement, StoredSession } from "../src/core/types.ts";
 
 /** Storage for tests. It must behave like MongoStore: store.test.ts checks both. */
 export function memoryStore(): DiaryStore {
@@ -7,6 +8,8 @@ export function memoryStore(): DiaryStore {
   const logs = new Map<string, Log>();
   const aliases = new Map<string, Alias>();
   let sessions: StoredSession[] = [];
+  const recordings = new Map<string, { recording: Recording; addedAt: Date }>();
+  const measurements = new Map<string, StoredMeasurement>();
   let next = 1;
   const key = (name: string) => name.toLowerCase().replace(/[-_\s]+/g, " ").trim();
   const copy = <T>(value: T): T => structuredClone(value);
@@ -40,5 +43,17 @@ export function memoryStore(): DiaryStore {
     aliases: async () => copy([...aliases].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, a]) => a)),
     putAlias: async (alias) => void aliases.set(key(alias.name), copy(alias)),
     deleteAlias: async (name) => void aliases.delete(key(name)),
+    addRecording: async (recording, _file, addedAt) => void (recordings.has(recording.id) || recordings.set(recording.id, copy({ recording, addedAt }))),
+    recording: async (id) => copy(recordings.get(id)?.recording ?? null),
+    sessionWithFile: async (file) => copy(sessions.find((s) => s.session.sensors?.some((x) => x.file === file)) ?? null),
+    deleteUnusedRecordings: async (ids, addedBefore) => {
+      const used = new Set(sessions.flatMap((s) => s.session.sensors ?? []).map((s) => s.file));
+      for (const [id, { recording, addedAt }] of recordings) {
+        if ((ids.includes(id) || addedAt < addedBefore) && !used.has(recordingFile(recording))) recordings.delete(id);
+      }
+    },
+    measurements: async (limit) => copy([...measurements.values()].sort((a, b) => Date.parse(b.measurement.at) - Date.parse(a.measurement.at) || (a.id < b.id ? -1 : 1)).slice(0, limit)),
+    putMeasurement: async (m) => void measurements.set(m.id, copy({ ...m, logId: measurements.get(m.id)?.logId ?? m.logId })),
+    deleteMeasurement: async (id) => void measurements.delete(id),
   };
 }

@@ -4,7 +4,7 @@ import { basicAuth } from "hono/basic-auth";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { Conflict, Invalid, NotAvailable, NotFound, type Diary } from "./core/diary.ts";
-import { ServiceError } from "./core/ports.ts";
+import { ServiceError, UnreadableFile } from "./core/ports.ts";
 import type { Session } from "./core/types.ts";
 
 // Only the outline. The spec's validator checks what is inside a session.
@@ -25,6 +25,11 @@ const Interpret = z.object({
   logId: z.string().optional(),
 });
 
+const Readings = z.object({
+  measurements: z.array(z.strictObject({ at: z.string(), dimension: z.string(), value: z.number(), unit: z.string().optional(), source: z.string().optional() })).min(1).max(1000),
+});
+const limit = (fallback: number) => z.coerce.number().int().min(1).max(10_000).default(fallback);
+
 export function createApp(diary: Diary, options: { password?: string; webRoot?: string } = {}) {
   const app = new Hono();
   app.get("/api/health", (c) => c.json({ ok: true }));
@@ -32,8 +37,8 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
 
   app.use("/api/*", async (c, next) => {
     // Another website can only send these types after asking permission, which is never given.
-    if (["POST", "PUT"].includes(c.req.method) && !/^(application\/json|audio\/)/.test(c.req.header("content-type") ?? "")) {
-      return c.json({ error: "Send JSON or audio." }, 415);
+    if (["POST", "PUT"].includes(c.req.method) && !/^(application\/(json|octet-stream)|audio\/)/.test(c.req.header("content-type") ?? "")) {
+      return c.json({ error: "Send JSON, audio, or a file as application/octet-stream." }, 415);
     }
     c.header("cache-control", "no-store");
     return next();
@@ -41,7 +46,7 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   app.use("/api/*", bodyLimit({ maxSize: 25 * 1024 * 1024 }));
 
   app.get("/api/overview", async (c) => c.json(await diary.overview()));
-  app.get("/api/sessions", async (c) => c.json(await diary.sessions(z.coerce.number().int().min(1).max(10_000).default(100).parse(c.req.query("limit")))));
+  app.get("/api/sessions", async (c) => c.json(await diary.sessions(limit(100).parse(c.req.query("limit")))));
   app.post("/api/interpret", async (c) => {
     const { said, timeZone, current, logId } = Interpret.parse(await c.req.json());
     return c.json(await diary.interpret(said, timeZone, current, logId));
@@ -58,6 +63,17 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   });
   app.delete("/api/sessions/:id", async (c) => {
     await diary.delete(c.req.param("id"), revision.parse(c.req.query("revision")));
+    return c.body(null, 204);
+  });
+  app.post("/api/recordings", async (c) => c.json(await diary.addRecording(new Uint8Array(await c.req.arrayBuffer())), 201));
+  app.post("/api/recordings/:id/draft", async (c) => {
+    const { timeZone, current, logId } = Interpret.omit({ said: true }).parse(await c.req.json());
+    return c.json(await diary.draftFromRecording(c.req.param("id"), timeZone, current, logId));
+  });
+  app.get("/api/measurements", async (c) => c.json(await diary.measurements(limit(100).parse(c.req.query("limit")))));
+  app.post("/api/measurements", async (c) => c.json(await diary.addMeasurements(Readings.parse(await c.req.json()).measurements), 201));
+  app.delete("/api/measurements/:id", async (c) => {
+    await diary.deleteMeasurement(c.req.param("id"));
     return c.body(null, 204);
   });
   app.delete("/api/aliases/:name", async (c) => {
@@ -80,6 +96,7 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
 
   app.onError((e, c) => {
     if (e instanceof Invalid) return c.json({ error: e.message, problems: e.problems }, 422);
+    if (e instanceof UnreadableFile) return c.json({ error: e.message }, 422);
     if (e instanceof z.ZodError) return c.json({ error: z.prettifyError(e) }, 400);
     if (e instanceof SyntaxError) return c.json({ error: "That is not valid JSON." }, 400);
     if (e instanceof Conflict) return c.json({ error: e.message }, 409);

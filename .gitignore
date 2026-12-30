@@ -12,3 +12,4 @@ training-diary-*.md
 *.fit
 *.gpx
 *.tcx
+!test/fixtures/*.fit

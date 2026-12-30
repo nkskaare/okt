@@ -17,6 +17,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "@hono/node-server": "^2.2.0",
+    "fast-xml-parser": "^5.12.2",
+    "fflate": "^0.8.4",
+    "fit-file-parser": "^7.2.0",
     "hono": "^5.0.6",
     "mongodb": "^8.0.0",
     "open-exercise-specification": "github:nkskaare/open-exercise-specification#e65dc29595381990335f0d43534466a5785d0c4f",
@@ -34,5 +37,6 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
-  }
+  },
+  "license": "AGPL-3.0-only"
 }

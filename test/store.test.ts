@@ -68,4 +68,32 @@ describe.each(stores)("%s", (_name, open) => {
     await store.deleteAlias("quad machine");
     expect(await store.aliases()).toEqual([]);
   });
+
+  test("recordings", async () => {
+    const store = await open();
+    const at = (day: number) => new Date(Date.UTC(2026, 11, day));
+    const recording = (id: string) => ({ id, format: "fit", sport: "running", start: at(1), end: at(2), summary: { power: { max: 3 } }, times: [0, 1], series: { power: [null, 2.5] } });
+    for (const id of ["old", "used", "listed", "new"]) await store.addRecording(recording(id), new Uint8Array([1, 2]), at(id === "old" || id === "used" ? 1 : 5));
+    await store.addRecording({ ...recording("old"), sport: "other" }, new Uint8Array([3]), at(9));
+    expect(await store.recording("old")).toEqual(recording("old"));
+
+    const session = (await store.addSession("l", { id: "s", start: "2026-12-01", sensors: [{ dimension: "power", file: "recordings/used.fit" }] }))!;
+    expect(await store.sessionWithFile("recordings/used.fit")).toEqual(session);
+    expect(await store.sessionWithFile("recordings/old.fit")).toBeNull();
+    await store.deleteUnusedRecordings(["listed", "used"], at(3));
+    const left = await Promise.all(["old", "used", "listed", "new"].map(async (id) => (await store.recording(id)) !== null));
+    expect(left).toEqual([false, true, false, true]);
+  });
+
+  test("measurements", async () => {
+    const store = await open();
+    const m = (id: string, at: string, value: number) => ({ id, logId: "l", measurement: { at, dimension: "mass", value } });
+    await store.putMeasurement(m("a", "2026-12-30T01:00:00+01:00", 70));
+    await store.putMeasurement(m("b", "2026-12-29T23:30:00-05:00", 71));
+    await store.putMeasurement({ ...m("a", "2026-12-30T00:00:00Z", 72), logId: "other" });
+    expect(await store.measurements()).toEqual([m("b", "2026-12-29T23:30:00-05:00", 71), m("a", "2026-12-30T00:00:00Z", 72)]);
+    expect(await store.measurements(1)).toHaveLength(1);
+    await store.deleteMeasurement("b");
+    expect(await store.measurements()).toHaveLength(1);
+  });
 });

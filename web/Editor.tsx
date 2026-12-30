@@ -23,7 +23,7 @@ interface AmountProps {
   onChange(value: number | undefined): void;
 }
 /** Shows an amount in its everyday unit and passes it on in the stored one. */
-function AmountInput({ value, dimension, showAs, dimensions, label, onChange }: AmountProps) {
+export function AmountInput({ value, dimension, showAs, dimensions, label, onChange }: AmountProps) {
   const shown = typeof value === "number" ? formatAmount(value, dimension, showAs, dimensions) : { text: value ?? "", unit: "" };
   const [text, setText] = useState<string | null>(null);
   const change = (next: string) => {
@@ -82,7 +82,7 @@ const Choice = ({ label, value, options, onChange }: { label: string; value: str
   </select>
 );
 
-const Labelled = ({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) => (
+export const Labelled = ({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) => (
   <label className={wide ? "field wide" : "field"}><span>{label}</span>{children}</label>
 );
 
@@ -219,6 +219,12 @@ export function SessionEditor({ session, aliases, onChange, onAliases, ...shared
               }} />
             ))}
           </fieldset>
+        ))}
+        {[...new Set(sensors.flatMap((s) => s.file ?? []))].map((file) => (
+          <p className="wide" key={file}>
+            Watch file: {sensors.filter((s) => s.file === file).map((s) => words(s.dimension)).join(", ")}.{" "}
+            <button className="quiet" onClick={() => setSensors(sensors.filter((s) => s.file !== file))}>Remove file</button>
+          </p>
         ))}
         {!sensors.some((s) => s.dimension === "heart_rate") && (
           <Labelled label="Average heart rate"><AmountInput label="Average heart rate" value={undefined} dimension="heart_rate" dimensions={dimensions}

@@ -65,6 +65,20 @@ Keys are only read from the server's environment. They are never typed into the 
 
 Keyboard dictation and tools such as Wispr Flow type straight into the text box, so they need no setup. To get a **Record** button instead, point `TRANSCRIBE_BASE_URL` and `TRANSCRIBE_MODEL` at any server with an OpenAI-style `/audio/transcriptions`, local or remote. Browsers only allow the microphone over HTTPS or on localhost.
 
+### Watches and other sensors
+
+**Add watch file** takes FIT, GPX and TCX, also inside a ZIP or gzip. FIT is the best choice, since it has what the watch itself worked out. In Garmin Connect on the web, open the activity and choose **Export Original**.
+
+A file can start a session or be added to one you described, as long as both are on the same day. It gives heart rate, power, speed and elevation. For running and cross-country skiing it also fills in distance and time. No AI is involved, and none is sent the samples. Positions are never read, but they stay in the stored file.
+
+Single readings, such as morning heart rate variability or body weight, are under **Readings**. Other programs, such as a phone shortcut, can send them too:
+
+```bash
+curl http://localhost:3000/api/measurements -H 'content-type: application/json' -d '{"measurements": [{"at": "2026-12-30T06:30:00+01:00", "dimension": "heart_rate_variability", "value": 62, "source": "watch"}]}'
+```
+
+`unit` is optional, and is one of the spec's units for that dimension. Sending a reading again replaces it. With a password, add `-u okt:PASSWORD`.
+
 ### Use it from your phone
 
 The app is only reachable from the machine it runs on. Do not put it on the open internet. A private network such as [Tailscale](https://tailscale.com) gives your phone access, with HTTPS:
@@ -95,6 +109,9 @@ docker compose exec -T mongo mongorestore --archive --gzip < backup.archive
 | `logs` | Set of pinned pack versions | Never |
 | `packs` | Pack version that a log has pinned, or that you published | Never |
 | `aliases` | Name you taught it | Yes |
+| `recordings` | Watch file: its samples in stored units, one list per dimension | Never. Deleted with its session, or later if the draft was not saved within a day |
+| `files` | Watch file, exactly as it came | As above |
+| `measurements` | Single reading, as in the spec, under `measurement` | Yes |
 
 Sessions are plain documents, so MongoDB can query them directly. Total reps per exercise, for example:
 
@@ -137,13 +154,13 @@ Set `MONGODB_TEST_URL` to run the storage tests against MongoDB too. **That data
 ```
 src/core/      What the app does. Knows no database, web server or AI vendor
   ports.ts     What the core needs from outside
-src/adapters/  One file per outside thing: MongoDB, Claude, OpenAI-style servers, the spec
+src/adapters/  One file per outside thing: MongoDB, Claude, OpenAI-style servers, watch files, the spec
 src/http.ts    The web API
 src/main.ts    Chooses the adapters from the environment
 web/           The app in the browser
 ```
 
-To add an AI model, a transcription service or another database, implement its port from `src/core/ports.ts` in a new file in `src/adapters/`, and choose it in `src/main.ts`.
+To add a kind of watch file, implement `RecordingReader` and list it in `src/adapters/recording-files.ts`. To add an AI model, a transcription service or another database, implement its port from `src/core/ports.ts` in a new file in `src/adapters/`, and choose it in `src/main.ts`.
 
 ### Update the spec
 
@@ -152,3 +169,7 @@ The spec is an npm dependency, pinned to a commit in `package.json`. To move to 
 ```bash
 npm install github:nkskaare/open-exercise-specification#COMMIT
 ```
+
+## Licence
+
+[AGPL-3.0](LICENSE). If you run a changed version that others can use, you must offer them its source code. The specification has its own licence, MIT.

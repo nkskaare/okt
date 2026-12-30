@@ -1,12 +1,12 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Entry, StoredSession } from "../src/core/types.ts";
+import type { Entry, StoredMeasurement, StoredSession } from "../src/core/types.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
 import { Definitions } from "../src/core/definitions.ts";
 import { formatAmount } from "../src/core/units.ts";
 import { api, type Overview } from "./api.ts";
-import { SessionEditor } from "./Editor.tsx";
-import { showDay, showSets, title, words } from "./show.ts";
+import { AmountInput, Labelled, SessionEditor } from "./Editor.tsx";
+import { showDay, showSensor, showSets, title, words } from "./show.ts";
 import "./style.css";
 
 interface Open extends Draft {
@@ -76,6 +76,10 @@ function App() {
     setOpen({ ...draft, aliases: [...(open?.aliases ?? []).filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases], said, stored: open?.stored });
     setText("");
   });
+  const addFile = (file: File) => run("Reading file", async () => {
+    const draft = await api.addRecording(file, open?.session, open?.stored?.logId);
+    setOpen(open ? { ...open, session: draft.session, problems: draft.problems, questions: [...open.questions, ...draft.questions] } : { ...draft, said: [] });
+  });
   const save = () => run("Saving", async () => {
     const { session, aliases, stored } = open!;
     if (stored) await api.replace(stored.id, stored.revision, session, aliases);
@@ -119,6 +123,7 @@ function App() {
             <button disabled={!!busy} onClick={() => confirm(open.stored ? "Drop your changes?" : "Throw away this draft?") && setOpen(null)}>Cancel</button>
           </>
         ) : <button className="quiet" onClick={byHand}>{overview.model ? "Fill in by hand instead" : "Add a session"}</button>}
+        <FileButton busy={busy} onFile={addFile} />
       </div>
 
       {!open && (
@@ -132,6 +137,7 @@ function App() {
             ))}
             {sessions.length === limit && <button onClick={() => setLimit(limit + 100)}>Show older</button>}
           </section>
+          <Readings overview={overview} busy={!!busy} run={run} />
           <Settings key={overview.ownPack} overview={overview} busy={!!busy} run={run} reload={reload} />
         </>
       )}
@@ -180,6 +186,53 @@ function Composer({ value, onChange, onSubmit, busy, canRecord, run, placeholder
   );
 }
 
+function FileButton({ busy, onFile }: { busy: string; onFile(file: File): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button disabled={!!busy} onClick={() => input.current!.click()}>{busy === "Reading file" ? "Reading file…" : "Add watch file"}</button>
+      <input ref={input} type="file" hidden aria-label="Watch file" onChange={(e) => {
+        const file = e.target.files?.[0];
+        // Otherwise choosing the same file again does nothing.
+        e.target.value = "";
+        if (file) onFile(file);
+      }} />
+    </>
+  );
+}
+
+/** What people measure outside a session. The server accepts any numeric dimension. */
+const READINGS = ["heart_rate_variability", "heart_rate", "mass", "lactate", "glucose", "oxygen_saturation", "body_temperature"];
+const NAMES: Record<string, string> = { mass: "body weight" };
+
+function Readings({ overview: { dimensions }, busy, run }: { overview: Overview; busy: boolean; run(what: string, action: () => Promise<void>): Promise<void> }) {
+  const [readings, setReadings] = useState<StoredMeasurement[]>([]);
+  const [dimension, setDimension] = useState(READINGS[0]!);
+  const [value, setValue] = useState<number>();
+  const reload = useCallback(async () => setReadings(await api.measurements()), []);
+  useEffect(() => void run("Loading", reload), [run, reload]);
+  const name = (d: string) => NAMES[d] ?? words(d);
+  const unit = Object.keys(dimensions[dimension]?.units ?? {})[0] ?? "";
+  return (
+    <details className="settings">
+      <summary>Readings, such as morning heart rate variability</summary>
+      <form className="fields" onSubmit={(e) => { e.preventDefault(); void run("Saving", async () => {
+        await api.addMeasurement({ at: new Date().toISOString(), dimension, value: value! });
+        setValue(undefined);
+        await reload();
+      }); }}>
+        <Labelled label="What"><select value={dimension} onChange={(e) => { setDimension(e.target.value); setValue(undefined); }}>{READINGS.map((d) => <option key={d} value={d}>{name(d)}</option>)}</select></Labelled>
+        <Labelled label={`Now, in ${unit}`}><AmountInput key={`${dimension} ${readings.length}`} label="Value" value={value} dimension={dimension} dimensions={dimensions} onChange={setValue} /></Labelled>
+        <button disabled={busy || typeof value !== "number"}>Add reading</button>
+      </form>
+      <ul>{readings.map(({ id, measurement: m }) => (
+        <li key={id}>{name(m.dimension)} <strong>{m.value} {Object.keys(dimensions[m.dimension]?.units ?? {})[0]}</strong>, {new Date(m.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+          {" "}<button className="quiet" disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteMeasurement(id); await reload(); })}>Delete</button></li>
+      ))}</ul>
+    </details>
+  );
+}
+
 function SessionCard({ stored: { session }, definitions, overview, busy, onEdit, onDelete }: {
   stored: StoredSession; definitions: Definitions; overview: Overview; busy: boolean; onEdit(): void; onDelete(): void;
 }) {
@@ -189,7 +242,8 @@ function SessionCard({ stored: { session }, definitions, overview, busy, onEdit,
     session.duration !== undefined && formatAmount(session.duration, "time", undefined, dimensions).text,
     session.effort !== undefined && `effort ${session.effort}`,
     session.body_mass !== undefined && `${session.body_mass} kg`,
-    ...(session.sensors ?? []).map((s) => `${words(s.dimension)} ${[s.average !== undefined && `${s.average} average`, s.max !== undefined && `${s.max} max`].filter(Boolean).join(", ") || "recorded"}`),
+    ...(session.sensors ?? []).map((s) => showSensor(s, dimensions)),
+    session.sensors?.some((s) => s.file) && "watch file",
   ].filter(Boolean);
   const show = (entry: Entry, key: number) => {
     if ("group" in entry) return <li key={key} className="group"><span className="tag">Superset</span><ul>{entry.group.map(show)}</ul></li>;
@@ -244,6 +298,7 @@ function Settings({ overview, busy, run, reload }: { overview: Overview; busy: b
       ))}</ul>
       <h3>This server</h3>
       <p>AI model: {overview.model ?? "none"}. Speech to text: {overview.transcriber ?? "none, so use your keyboard's dictation"}. Packs: {overview.pins.join(", ")}.</p>
+      <p><a href="https://github.com/nkskaare/okt">Source code</a>, under the AGPL-3.0 licence.</p>
     </details>
   );
 }

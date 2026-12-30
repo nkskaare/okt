@@ -1,4 +1,4 @@
-import type { Alias, Dimensions, FrozenPack, Log, Problem, Session, StoredSession } from "./types.ts";
+import type { Alias, Dimensions, FrozenPack, Log, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
 
 // Everything the core needs from outside. Each port has its adapters in
 // src/adapters, and src/main.ts chooses between them.
@@ -22,6 +22,18 @@ export interface DiaryStore {
   aliases(): Promise<Alias[]>;
   putAlias(alias: Alias): Promise<void>;
   deleteAlias(name: string): Promise<void>;
+  /** Does nothing if the recording exists. */
+  addRecording(recording: Recording, file: Uint8Array, addedAt: Date): Promise<void>;
+  recording(id: string): Promise<Recording | null>;
+  /** The session that has this file as a sensor. */
+  sessionWithFile(file: string): Promise<StoredSession | null>;
+  /** Deletes recordings that no session has, if they are listed or were added before the given time. */
+  deleteUnusedRecordings(ids: string[], addedBefore: Date): Promise<void>;
+  /** Newest first. */
+  measurements(limit?: number): Promise<StoredMeasurement[]>;
+  /** Replaces the value if the ID is taken. It then stays in the log it was in. */
+  putMeasurement(measurement: StoredMeasurement): Promise<void>;
+  deleteMeasurement(id: string): Promise<void>;
 }
 
 /** The specification: its vocabulary, published packs and validator. */
@@ -45,6 +57,19 @@ export interface Transcriber {
   name: string;
   transcribe(audio: Uint8Array<ArrayBuffer>, mimeType: string): Promise<string>;
 }
+
+/** Reads the files of watches and other devices. */
+export interface RecordingReader {
+  /** Null if the file is of a kind this reader does not know. Throws UnreadableFile if it is broken. */
+  read(file: Uint8Array): Promise<ReadRecording | null>;
+}
+export interface ReadRecording {
+  recording: Omit<Recording, "id">;
+  /** The file itself, unpacked if it came in an archive. */
+  file: Uint8Array;
+}
+/** The message is shown to the user. */
+export class UnreadableFile extends Error {}
 
 /** An adapter's outside service failed. The message is shown to the user. */
 export class ServiceError extends Error {}

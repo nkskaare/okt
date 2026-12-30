@@ -1,3 +1,4 @@
+import { recordingFiles } from "../src/adapters/recording-files.ts";
 import { openExerciseSpecification } from "../src/adapters/specification.ts";
 import { Diary, type Outside } from "../src/core/diary.ts";
 import type { Answer } from "../src/core/interpret.ts";
@@ -31,7 +32,7 @@ export function setup(answers: unknown[] = [], over: Partial<Outside> = {}) {
   const prompts: { system: string; user: string }[] = [];
   const store = memoryStore();
   const diary = new Diary({
-    store, spec, transcriber: null, now: () => NOW,
+    store, spec, transcriber: null, recordings: recordingFiles(), now: () => NOW,
     model: { name: "fake", complete: async ({ system, user }) => (prompts.push({ system, user }), answers.shift()) },
     ...over,
   });

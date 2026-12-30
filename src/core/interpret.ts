@@ -206,6 +206,7 @@ export function toDraft(answer: Answer, context: Context): Draft {
     superset = e.superset;
   });
 
+  const recorded = (current?.sensors ?? []).filter((s) => s.file);
   const sensors = answer.sensors.filter((s) => s.average.trim() || s.max.trim()).map((s, i): Sensor => clean({
     dimension: s.dimension,
     source: s.source,
@@ -217,7 +218,9 @@ export function toDraft(answer: Answer, context: Context): Draft {
     id: current?.id ?? "draft",
     start: attempt("start", () => {
       if (!answer.date && !answer.time && current) return current.start;
-      return startOf(answer.date || current?.start.slice(0, 10) || today, answer.time, timeZone);
+      const start = startOf(answer.date || current?.start.slice(0, 10) || today, answer.time, timeZone);
+      // Repeating the current start must not drop its seconds.
+      return current && start.length > 10 && start.slice(0, 16) === current.start.slice(0, 16) ? current.start : start;
     }) ?? today,
     sport: answer.sport,
     place: answer.place,
@@ -225,8 +228,8 @@ export function toDraft(answer: Answer, context: Context): Draft {
     body_mass: amount("body_mass", answer.body_mass.value, "mass", answer.body_mass.unit),
     effort: amount("effort", answer.effort, "effort", ""),
     notes: answer.notes,
-    // The AI never sees recordings as something to edit, so keep them as they were.
-    sensors: atLeastOne([...(current?.sensors ?? []).filter((s) => s.file), ...sensors]),
+    // Recordings are not the AI's to change, and what they measured needs no second sensor.
+    sensors: atLeastOne([...recorded, ...sensors.filter((s) => !recorded.some((r) => r.dimension === s.dimension))]),
     entries: atLeastOne(entries),
   });
 

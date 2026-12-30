@@ -3,6 +3,7 @@ import { z } from "zod";
 import { anthropicModel } from "./adapters/anthropic-model.ts";
 import { MongoStore } from "./adapters/mongo-store.ts";
 import { openAiCompatibleModel, openAiCompatibleTranscriber } from "./adapters/openai-compatible.ts";
+import { recordingFiles } from "./adapters/recording-files.ts";
 import { openExerciseSpecification } from "./adapters/specification.ts";
 import { Diary } from "./core/diary.ts";
 import type { LanguageModel, Transcriber } from "./core/ports.ts";
@@ -39,7 +40,7 @@ function transcriber(): Transcriber | null {
 }
 
 const store = await MongoStore.connect(env.MONGODB_URL);
-const diary = new Diary({ store, spec: openExerciseSpecification(), model: languageModel(), transcriber: transcriber() });
+const diary = new Diary({ store, spec: openExerciseSpecification(), model: languageModel(), transcriber: transcriber(), recordings: recordingFiles() });
 const { model, changedPacks } = await diary.overview();
 if (changedPacks.length) {
   console.warn(`These packs changed after a log pinned them, so the pinned copies are used: ${changedPacks.join(", ")}`);

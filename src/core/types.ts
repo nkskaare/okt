@@ -1,4 +1,4 @@
-import type { Pack, Session, Vocabulary } from "open-exercise-specification";
+import type { Measurement, Pack, Session, Vocabulary } from "open-exercise-specification";
 
 export type * from "open-exercise-specification";
 export type Dimensions = Vocabulary["dimensions"];
@@ -27,4 +27,32 @@ export interface FrozenPack {
 export interface Alias {
   name: string;
   exercise: string;
+}
+
+/** What a watch or another device recorded during a session. */
+export interface Recording {
+  id: string;
+  format: string;
+  /** Who made the device, such as garmin. */
+  source?: string;
+  sport?: string;
+  /** What the device calls a special form of the sport, such as treadmill. */
+  style?: string;
+  start: Date;
+  end: Date;
+  /** Seconds without pauses. */
+  moving?: number;
+  distance?: number;
+  ascent?: number;
+  /** Averages and maximums as the device gave them, by dimension. */
+  summary: Record<string, { average?: number; max?: number }>;
+  /** Seconds since the start, one per sample. */
+  times: number[];
+  /** Samples in the dimension's stored unit, by dimension. Null where one is missing. */
+  series: Record<string, (number | null)[]>;
+}
+export interface StoredMeasurement {
+  id: string;
+  logId: string;
+  measurement: Measurement;
 }

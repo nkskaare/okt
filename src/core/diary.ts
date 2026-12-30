@@ -1,10 +1,13 @@
-import type { DiaryStore, LanguageModel, Specification, Transcriber } from "./ports.ts";
-import type { Alias, FrozenPack, Log, Problem, Session, StoredSession } from "./types.ts";
+import { createHash } from "node:crypto";
+import type { DiaryStore, LanguageModel, RecordingReader, Specification, Transcriber } from "./ports.ts";
+import type { Alias, FrozenPack, Log, Measurement, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
 import { Answer, answerSchema, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { Definitions } from "./definitions.ts";
 import { latestPins, logIdOf, readPack } from "./packs.ts";
 import { exportDiary } from "./export.ts";
 import { dateIn } from "./time.ts";
+import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
+import { parseAmount } from "./units.ts";
 import { toYaml } from "./yaml.ts";
 
 export const SPEC_VERSION = "0.1";
@@ -28,6 +31,7 @@ export interface Outside {
   spec: Specification;
   model: LanguageModel | null;
   transcriber: Transcriber | null;
+  recordings: RecordingReader;
   now?: () => Date;
 }
 
@@ -62,14 +66,25 @@ export class Diary {
   }
 
   private check(session: Session, pins: string[], packs: FrozenPack[], aliases: Alias[] = []): Problem[] {
-    const log = {
-      version: SPEC_VERSION,
-      packs: pins,
+    return this.validate(pins, packs, {
       ...(aliases.length && { aliases: Object.fromEntries(aliases.map((a) => [a.name, a.exercise])) }),
       sessions: [session],
-    };
-    return this.outside.spec.validate(toYaml(log), packs.map((p) => p.yaml))
-      .map((p) => ({ ...p, where: p.where.replace(/^sessions\.0\.?/, "") }));
+    }).map((p) => ({ ...p, where: p.where.replace(/^sessions\.0\.?/, "") }));
+  }
+
+  private validate(pins: string[], packs: FrozenPack[], contents: object): Problem[] {
+    return this.outside.spec.validate(toYaml({ version: SPEC_VERSION, packs: pins, ...contents }), packs.map((p) => p.yaml));
+  }
+
+  /** The spec does not check that a sensor's file exists. */
+  private async checkFiles(session: Session): Promise<Problem[]> {
+    const problems: Problem[] = [];
+    for (const [i, { file }] of (session.sensors ?? []).entries()) {
+      if (!file) continue;
+      const recording = await this.outside.store.recording(recordingIdOf(file));
+      if (!recording || recordingFile(recording) !== file) problems.push({ code: "file", where: `sensors.${i}.file`, message: "is not in the diary. Add the watch file again." });
+    }
+    return problems;
   }
 
   /** What the app needs to show and edit sessions. */
@@ -128,7 +143,7 @@ export class Diary {
     const { store } = this.outside;
     const { packs } = await this.allPacks();
     const pins = latestPins(packs);
-    const problems = this.check(session, pins, packs, aliases);
+    const problems = [...this.check(session, pins, packs, aliases), ...await this.checkFiles(session)];
     if (problems.length) throw new Invalid(problems);
 
     const log = await this.openLog(pins, packs);
@@ -157,17 +172,86 @@ export class Diary {
     const before = await store.session(id);
     if (!before) throw new NotFound("This session no longer exists.");
     const { packs } = await this.allPacks();
-    const problems = this.check({ ...session, id: before.session.id }, await this.pinsOf(before.logId, packs), packs, aliases);
+    const problems = [...this.check({ ...session, id: before.session.id }, await this.pinsOf(before.logId, packs), packs, aliases), ...await this.checkFiles(session)];
     if (problems.length) throw new Invalid(problems);
     const stored = await store.replaceSession(id, revision, { ...session, id: before.session.id });
     if (!stored) throw new Conflict("This session was changed somewhere else. Reload and try again.");
     for (const a of aliases) await store.putAlias(a);
+    await this.tidyRecordings(before.session);
     return stored;
   }
 
   async delete(id: string, revision: number): Promise<void> {
+    const before = await this.outside.store.session(id);
     if (!(await this.outside.store.deleteSession(id, revision))) throw new Conflict("This session was changed or deleted somewhere else. Reload and try again.");
+    if (before) await this.tidyRecordings(before.session);
   }
+
+  /** A recording goes when its session does, or after a day if its draft was never saved. */
+  private async tidyRecordings(session?: Session): Promise<void> {
+    const ids = (session?.sensors ?? []).flatMap((s) => (s.file ? [recordingIdOf(s.file)] : []));
+    await this.outside.store.deleteUnusedRecordings(ids, new Date(this.now().getTime() - 24 * 3600 * 1000));
+  }
+
+  /** Keep a watch file. It belongs to no session until one is saved with it. */
+  async addRecording(file: Uint8Array): Promise<{ id: string }> {
+    const read = await this.outside.recordings.read(file);
+    if (!read) throw new Invalid([{ code: "file", where: "", message: "This is not a FIT, GPX or TCX file." }]);
+    const { recording } = read;
+    // A MongoDB document holds 16 MB, and a day at one sample a second is 86,400.
+    if (read.file.length > 15_000_000 || recording.times.length > 100_000) throw new Invalid([{ code: "file", where: "", message: "This recording is too long to store." }]);
+    const id = createHash("sha256").update(read.file).digest("hex").slice(0, 16);
+    await this.tidyRecordings();
+    await this.outside.store.addRecording({ id, ...recording }, read.file, this.now());
+    return { id };
+  }
+
+  /** A draft from a recording, or the current session with the recording added. Stores nothing, and needs no AI. */
+  async draftFromRecording(id: string, timeZone: string, current?: Session, logId?: string): Promise<Draft> {
+    const { store } = this.outside;
+    const recording = await store.recording(id);
+    if (!recording) throw new NotFound("This recording is no longer here. Add the file again.");
+    const file = recordingFile(recording);
+    if (current?.sensors?.some((s) => s.file === file)) throw new Conflict("This file is already in the session.");
+    const owner = await store.sessionWithFile(file);
+    if (owner) throw new Conflict(`This file is already saved, with the session on ${owner.session.start.slice(0, 10)}.`);
+    const day = dateIn(recording.start, timeZone);
+    if (current && current.start.slice(0, 10) !== day) throw new Conflict(`The file is from ${day}, but the session is on ${current.start.slice(0, 10)}. Correct the date first if they belong together.`);
+    const { packs } = await this.allPacks();
+    const pins = await this.pinsOf(logId, packs);
+    const { session, questions } = withRecording(recording, definitionsFor(pins, packs), timeZone, current);
+    return { session, questions, aliases: [], problems: this.check(session, pins, packs), unsaid: [] };
+  }
+
+  measurements = (limit?: number) => this.outside.store.measurements(limit);
+
+  /** Single readings, such as a morning's heart rate variability. Sending one again replaces it. */
+  async addMeasurements(readings: (Measurement & { unit?: string })[]): Promise<StoredMeasurement[]> {
+    const { store, spec } = this.outside;
+    const problems: Problem[] = [];
+    const measurements = readings.map(({ unit, ...m }, i): Measurement => {
+      try {
+        return unit ? { ...m, value: parseAmount(String(m.value), m.dimension, unit, spec.dimensions) } : m;
+      } catch (e) {
+        problems.push({ code: "unit", where: `measurements.${i}`, message: (e as Error).message });
+        return m;
+      }
+    });
+    const { packs } = await this.allPacks();
+    const pins = latestPins(packs);
+    problems.push(...this.validate(pins, packs, { measurements }));
+    if (problems.length) throw new Invalid(problems);
+    const log = await this.openLog(pins, packs);
+    const stored = measurements.map((measurement) => {
+      const { at, dimension, source = "" } = measurement;
+      const id = createHash("sha256").update(JSON.stringify([Date.parse(at), dimension, source])).digest("hex").slice(0, 16);
+      return { id, logId: log.id, measurement };
+    });
+    for (const m of stored) await store.putMeasurement(m);
+    return stored;
+  }
+
+  deleteMeasurement = (id: string) => this.outside.store.deleteMeasurement(id);
 
   deleteAlias = (name: string) => this.outside.store.deleteAlias(name);
 
@@ -187,10 +271,18 @@ export class Diary {
   /** One file that another AI can read without any other context. */
   async export(): Promise<string> {
     const { packs } = await this.allPacks();
+    const sessions = await this.outside.store.sessions();
+    const recordings: Recording[] = [];
+    for (const id of new Set(sessions.flatMap((s) => s.session.sensors ?? []).flatMap((s) => (s.file ? [recordingIdOf(s.file)] : [])))) {
+      const recording = await this.outside.store.recording(id);
+      if (recording) recordings.push(recording);
+    }
     return exportDiary({
       specVersion: SPEC_VERSION,
       logs: await this.outside.store.logs(),
-      sessions: await this.outside.store.sessions(),
+      sessions,
+      measurements: await this.outside.store.measurements(),
+      recordings,
       aliases: await this.outside.store.aliases(),
       packs: packs.map((p) => p.content),
       dimensions: this.outside.spec.dimensions,

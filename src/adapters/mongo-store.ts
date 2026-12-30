@@ -1,6 +1,7 @@
-import { MongoClient, MongoServerError, ObjectId, type Collection } from "mongodb";
+import { Binary, MongoClient, MongoServerError, ObjectId, type Collection } from "mongodb";
 import type { DiaryStore } from "../core/ports.ts";
-import type { Alias, FrozenPack, Log, Session, StoredSession } from "../core/types.ts";
+import { recordingFile } from "../core/recordings.ts";
+import type { Alias, FrozenPack, Log, Recording, Session, StoredMeasurement, StoredSession } from "../core/types.ts";
 
 type WithoutId<T> = Omit<T, "id">;
 type LogDoc = WithoutId<Log> & { _id: string };
@@ -13,6 +14,9 @@ interface SessionDoc {
   startAt: Date;
   session: Session;
 }
+type RecordingDoc = WithoutId<Recording> & { _id: string; addedAt: Date };
+type FileDoc = { _id: string; data: Binary };
+type MeasurementDoc = WithoutId<StoredMeasurement> & { _id: string; at: Date };
 interface AliasDoc extends Alias {
   _id: string;
 }
@@ -31,6 +35,10 @@ export class MongoStore implements DiaryStore {
   private readonly packDocs: Collection<PackDoc>;
   private readonly sessionDocs: Collection<SessionDoc>;
   private readonly aliasDocs: Collection<AliasDoc>;
+  private readonly recordingDocs: Collection<RecordingDoc>;
+  /** The files as they came. Apart from the samples, since a document holds at most 16 MB. */
+  private readonly fileDocs: Collection<FileDoc>;
+  private readonly measurementDocs: Collection<MeasurementDoc>;
 
   private constructor(client: MongoClient) {
     this.client = client;
@@ -39,6 +47,9 @@ export class MongoStore implements DiaryStore {
     this.packDocs = db.collection("packs");
     this.sessionDocs = db.collection("sessions");
     this.aliasDocs = db.collection("aliases");
+    this.recordingDocs = db.collection("recordings");
+    this.fileDocs = db.collection("files");
+    this.measurementDocs = db.collection("measurements");
   }
 
   static async connect(url: string): Promise<MongoStore> {
@@ -103,5 +114,38 @@ export class MongoStore implements DiaryStore {
   }
   async deleteAlias(name: string) {
     await this.aliasDocs.deleteOne({ _id: aliasKey(name) });
+  }
+
+  async addRecording({ id, ...recording }: Recording, file: Uint8Array, addedAt: Date) {
+    await this.fileDocs.insertOne({ _id: id, data: new Binary(file) }).catch(ignoreDuplicate);
+    await this.recordingDocs.insertOne({ _id: id, addedAt, ...recording }).catch(ignoreDuplicate);
+  }
+  async recording(id: string) {
+    const doc = await this.recordingDocs.findOne({ _id: id });
+    if (!doc) return null;
+    const { _id, addedAt, ...recording } = doc;
+    return { id: _id, ...recording };
+  }
+  async sessionWithFile(file: string) {
+    const doc = await this.sessionDocs.findOne({ "session.sensors.file": file });
+    return doc && toStored(doc);
+  }
+  async deleteUnusedRecordings(ids: string[], addedBefore: Date) {
+    const candidates = await this.recordingDocs.find({ $or: [{ _id: { $in: ids } }, { addedAt: { $lt: addedBefore } }] }).project<{ _id: string; format: string }>({ format: 1 }).toArray();
+    const used = new Set(await this.sessionDocs.distinct("session.sensors.file"));
+    const unused = candidates.filter((r) => !used.has(recordingFile({ id: r._id, format: r.format }))).map((r) => r._id);
+    if (!unused.length) return;
+    await this.recordingDocs.deleteMany({ _id: { $in: unused } });
+    await this.fileDocs.deleteMany({ _id: { $in: unused } });
+  }
+
+  async measurements(limit = 0) {
+    return (await this.measurementDocs.find().sort({ at: -1, _id: 1 }).limit(limit).toArray()).map(({ _id, at, ...m }) => ({ id: _id, ...m }));
+  }
+  async putMeasurement({ id, logId, measurement }: StoredMeasurement) {
+    await this.measurementDocs.updateOne({ _id: id }, { $set: { measurement, at: new Date(measurement.at) }, $setOnInsert: { logId } }, { upsert: true });
+  }
+  async deleteMeasurement(id: string) {
+    await this.measurementDocs.deleteOne({ _id: id });
   }
 }

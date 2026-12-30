@@ -205,13 +205,13 @@ export function AddExercise({ definitions, onAdd, className }: { className?: str
 }
 
 const OPEN_EYES = "M9 9.5h.01M15 9.5h.01";
-/** From zen to a wide grin. Hard is not sad. Drawn to match the other icons. */
+/** 😌🙂😁😬😮, drawn to match the other icons. */
 const FACES = [
   "M6.75 10q1.25 1.25 2.5 0M14.75 10q1.25 1.25 2.5 0M9.5 15q2.5 1 5 0",
   `${OPEN_EYES}M9 14.25q3 1.75 6 0`,
-  `${OPEN_EYES}M8 14s1.5 2.25 4 2.25S16 14 16 14`,
-  `${OPEN_EYES}M7.5 13.25h9a4.5 4.5 0 0 1-9 0Z`,
   "M6.75 9.75q1.25-2 2.5 0M14.75 9.75q1.25-2 2.5 0M6.5 12.75h11a5.5 5.5 0 0 1-11 0ZM7.25 15.25h9.5",
+  `${OPEN_EYES}M8.5 12.75h7a1.5 1.5 0 0 1 1.5 1.5v1.25a1.5 1.5 0 0 1-1.5 1.5h-7a1.5 1.5 0 0 1-1.5-1.5v-1.25a1.5 1.5 0 0 1 1.5-1.5ZM10.35 12.75v4.25M13.65 12.75v4.25`,
+  `${OPEN_EYES}M12 12.75a2.25 2.5 0 0 1 0 5a2.25 2.5 0 0 1 0-5Z`,
 ];
 /** How hard the session felt. Tapping the chosen one again clears it. */
 function EffortPicker({ value, steps, onChange }: { value: Effort | undefined; steps: string[]; onChange(value: Effort | undefined): void }) {

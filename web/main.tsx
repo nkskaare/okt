@@ -2,22 +2,24 @@ import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-mono/400.css";
-import { StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, StrictMode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Settings as SettingsIcon } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Definitions } from "../src/core/definitions.ts";
 import type { StoredSession } from "../src/core/types.ts";
-import { AnalyticsPage } from "./Analytics.tsx";
 import { api, type Overview } from "./api.ts";
 import { useKept } from "./kept.ts";
 import { useLive } from "./live.ts";
 import { Logs } from "./Logs.tsx";
 import { Clock, LiveScreen, Start } from "./Record.tsx";
 import { Review, type Open } from "./Review.tsx";
-import { SessionPage } from "./Session.tsx";
 import { Settings } from "./Settings.tsx";
 import { applyStoredTheme } from "./use-theme.ts";
 import "./style.css";
+
+// These bring the chart library, which recording does not need.
+const AnalyticsPage = lazy(async () => ({ default: (await import("./Analytics.tsx")).AnalyticsPage }));
+const SessionPage = lazy(async () => ({ default: (await import("./Session.tsx")).SessionPage }));
 
 function useHash() {
   const [hash, setHash] = useState(location.hash);
@@ -102,8 +104,8 @@ function App() {
       {error && <p className="error banner" role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
       {!overview ? !error && <main><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} reload={reload} />
-        : page === "analytics" ? <AnalyticsPage overview={overview} run={run} />
-        : page === "session" ? <SessionPage key={hash} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} />
+        : page === "analytics" ? <Suspense><AnalyticsPage overview={overview} run={run} /></Suspense>
+        : page === "session" ? <Suspense><SessionPage key={hash} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} /></Suspense>
         : logs ? (
           editing ? <Review {...shared} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />
             : <Logs {...shared} busy={!!busy} definitionsOf={definitionsOf}

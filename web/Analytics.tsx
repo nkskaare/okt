@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import * as Plot from "@observablehq/plot";
 import type { Analytics, Metric, Period, Sum } from "../src/core/analytics.ts";
 import { api, type Overview } from "./api.ts";
-import { Bars, Chart, type Point } from "./Chart.tsx";
+import { Chart, INK, PlotView, TIP, type Point } from "./Chart.tsx";
 import { useKept } from "./kept.ts";
 import type { Run } from "./Logs.tsx";
-import { displayOf, hours, levelDisplay, niceTicks, number, shortDay } from "./scale.ts";
+import { displayOf, hours, levelDisplay, number, shortDay } from "./scale.ts";
 import { title, words } from "./show.ts";
 import { sportName } from "./sports.ts";
 
@@ -15,7 +16,7 @@ const SUMS: { id: Sum; name: string; unit: string; show(value: number): string }
   { id: "distance", name: "Distance", unit: "km", show: (v) => number(v / 1000) },
   { id: "load", name: "Load lifted", unit: "kg", show: (v) => number(Math.round(v)) },
 ];
-const dayNumber = (date: string) => Date.parse(date.length > 10 ? date : `${date}T12:00:00`) / 86_400_000;
+const DAY = 86_400_000;
 
 export function AnalyticsPage({ overview, run }: { overview: Overview; run: Run }) {
   const [period, setPeriod] = useKept<Period>("period", "13w");
@@ -45,8 +46,8 @@ export function AnalyticsPage({ overview, run }: { overview: Overview; run: Run 
 }
 
 function Content({ a, overview }: { a: Analytics; overview: Overview }) {
-  const x = timeAxis(a);
-  const days = Math.round(dayNumber(a.to) - dayNumber(a.from)) + 1;
+  const x = useMemo(() => dateAxis(a), [a]);
+  const days = (Date.parse(a.to) - Date.parse(a.from)) / DAY + 1;
   return (
     <>
       <section>
@@ -58,36 +59,46 @@ function Content({ a, overview }: { a: Analytics; overview: Overview }) {
       {a.sports.length > 0 && <PerBucket a={a} />}
       {a.exercises.some((e) => e.metrics.length) && <Exercises a={a} overview={overview} x={x} />}
       {a.paces.filter((p) => p.points.length > 1).map(({ sport, points }) => <Pace key={sport} sport={sport} points={points} to={a.to} />)}
-      {a.readings.map(({ dimension, points }) => (
-        <section key={dimension}>
-          <Chart title={<h2>{dimension === "mass" ? "Body weight" : title(dimension)}</h2>} x={x} line y={displayOf(dimension, undefined, overview.dimensions, 0)}
-            note="Dots are readings. The line is the mean of the last 7 days."
-            points={points.map((p) => ({ x: dayNumber(p.at), y: p.value, mean: p.mean, label: shortDay(p.at, true) }))} />
-        </section>
-      ))}
+      {a.readings.map((r) => <Reading key={r.dimension} {...r} overview={overview} x={x} />)}
       {a.bodyParts.length > 0 && <BodyParts parts={a.bodyParts} />}
     </>
   );
 }
 
-function timeAxis(a: Analytics) {
-  const year = a.from.slice(0, 4) !== a.to.slice(0, 4) && a.bucket === "month";
-  const text = (date: string) => (a.bucket === "week" ? shortDay(date) : new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "short", ...(year && { year: "2-digit" }) }));
-  const inside = a.buckets.filter((b) => b >= a.from);
-  return {
-    from: dayNumber(a.from), to: Math.max(dayNumber(a.to), dayNumber(a.from) + 1),
-    ticks: (count: number) => inside.filter((_, i) => i % Math.ceil(inside.length / count) === 0).map((date) => ({ at: dayNumber(date), text: text(date) })),
-  };
+type DateAxis = { kind: "date"; domain: [Date, Date]; ticks?: "monday" | "month" };
+/** Weeks start on Monday here, and on Sunday in Plot. */
+function dateAxis({ from, to }: Analytics): DateAxis {
+  const days = (Date.parse(to) - Date.parse(from)) / DAY;
+  return { kind: "date", domain: [new Date(from), new Date(Date.parse(to) + DAY)], ...(days < 100 && { ticks: days < 45 ? "monday" : "month" }) };
+}
+
+function Reading({ dimension, points, overview, x }: Analytics["readings"][number] & { overview: Overview; x: DateAxis }) {
+  const name = dimension === "mass" ? "Body weight" : title(dimension);
+  const shown = useMemo(() => points.map((p): Point => ({ x: new Date(p.at), y: p.value, mean: p.mean, label: shortDay(p.at, true) })), [points]);
+  const y = useMemo(() => displayOf(dimension, undefined, overview.dimensions, 0), [dimension, overview]);
+  return <section><Chart title={<h2>{name}</h2>} name={name} x={x} y={y} points={shown} note="Dots are readings. The line is the mean of the last 7 days." /></section>;
 }
 
 function PerBucket({ a }: { a: Analytics }) {
   const [id, setId] = useKept<Sum>("sum", "time");
-  const [active, setActive] = useState<number | null>(null);
   const sum = SUMS.find((s) => s.id === id)!;
   const rows = a.sports.filter((s) => s.total[id] > 0);
-  const most = Math.max(...rows.flatMap((s) => s.perBucket.map((b) => b[id])));
-  const start = active === null ? null : a.buckets[active]!;
-  const when = start === null ? `${shortDay(a.from)} to ${shortDay(a.to)}` : a.bucket === "week" ? `Week from ${shortDay(start)}` : new Date(`${start}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const options = useMemo((): Plot.PlotOptions => {
+    const name = (sport: string) => (sport ? sportName(sport) : "No sport");
+    const shown = a.sports.filter((s) => s.total[id] > 0);
+    const bars = shown.flatMap((s) => s.perBucket.map((sums, i) => ({ sport: name(s.sport), start: new Date(a.buckets[i]!), value: sums[id] })));
+    const when = (d: Date) => (a.bucket === "week" ? `Week from ${shortDay(d.toISOString())}` : d.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" }));
+    return {
+      marginLeft: 136, marginRight: 56,
+      x: { type: "utc", label: null, ticks: dateAxis(a).ticks }, y: { axis: null }, fy: { label: null, domain: shown.map((s) => name(s.sport)), axis: "left", padding: 0.25 },
+      marks: [
+        Plot.rectY(bars, { x: "start", interval: a.bucket === "week" ? "monday" : "month", y: "value", fy: "sport", fill: INK.data, insetLeft: 1, insetRight: 1, tip: TIP,
+          title: (b: (typeof bars)[number]) => `${b.sport}\n${when(b.start)}\n${sum.show(b.value)} ${sum.unit}` }),
+        Plot.ruleY([0], { stroke: INK.line }),
+        Plot.text(shown, { fy: (s) => name(s.sport), text: (s) => sum.show(s.total[id]), frameAnchor: "right", textAnchor: "end", dx: 52, fill: INK.text, fontSize: 14 }),
+      ],
+    };
+  }, [a, id, sum]);
   return (
     <section>
       <div className="heading">
@@ -95,16 +106,10 @@ function PerBucket({ a }: { a: Analytics }) {
         <select aria-label="What to count" value={id} onChange={(e) => setId(e.target.value as Sum)}>{SUMS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       </div>
       {rows.length === 0 ? <p className="hint">None in this period.</p> : (
-        <div className="sports">
-          <small>{sum.unit}</small><small>{when}</small>
-          {rows.map((s) => (
-            <div key={s.sport} className="sport-row">
-              <span>{s.sport ? sportName(s.sport) : "No sport"}</span>
-              <Bars label={`${sportName(s.sport)}, ${sum.name.toLowerCase()} per ${a.bucket}`} values={s.perBucket.map((b) => b[id])} most={most} active={active} onActive={setActive} />
-              <output>{sum.show(active === null ? s.total[id] : s.perBucket[active]![id])}</output>
-            </div>
-          ))}
-        </div>
+        <>
+          <PlotView options={options} label={`${sum.name} per ${a.bucket}, by sport`} height={rows.length * 56 + 40} />
+          <p className="hint">Totals to the right{sum.unit && `, in ${sum.unit}`}. All rows have the same scale.</p>
+        </>
       )}
       <details>
         <summary>Table</summary>
@@ -131,14 +136,18 @@ const METRIC_NOTES: Partial<Record<Metric["kind"], string>> = {
   level: "Only grades on the exercise's own scale.",
 };
 
-function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: ReturnType<typeof timeAxis> }) {
+function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: DateAxis }) {
   const [name, setName] = useKept("exercise", "");
   const [metricId, setMetricId] = useKept("metric", "");
   const exercises = a.exercises.filter((e) => e.metrics.length);
   const exercise = exercises.find((e) => e.exercise === name) ?? exercises[0]!;
   const metric = exercise.metrics.find((m) => m.id === metricId) ?? exercise.metrics[0]!;
-  const most = Math.max(...metric.points.map((p) => p.value));
-  const y = metric.levels ? levelDisplay(metric.levels) : displayOf(metric.dimension, metric.showAs, overview.dimensions, most);
+  const y = useMemo(() => {
+    const most = Math.max(...metric.points.map((p) => p.value));
+    const display = metric.levels ? levelDisplay(metric.levels) : displayOf(metric.dimension, metric.showAs, overview.dimensions, most);
+    return metric.kind === "pace" ? { ...display, unit: "/km" } : display;
+  }, [metric, overview]);
+  const points = useMemo(() => metric.points.map((p): Point => ({ x: new Date(p.date), y: p.value, label: shortDay(p.date, true), session: p.session })), [metric]);
   return (
     <section>
       <div className="choices">
@@ -149,43 +158,42 @@ function Exercises({ a, overview, x }: { a: Analytics; overview: Overview; x: Re
           {exercise.metrics.map((m) => <option key={m.id} value={m.id}>{metricName(m)}</option>)}
         </select></label>
       </div>
-      <Chart key={`${exercise.exercise} ${metric.id}`} title={<h2>{title(exercise.exercise)}</h2>} note={`${METRIC_NOTES[metric.kind] ?? "Per session."} Warm-ups are not counted.`}
-        x={x} y={metric.kind === "pace" ? { ...y, unit: "/km" } : y} line reversed={metric.kind === "pace"}
-        points={metric.points.map((p): Point => ({ x: dayNumber(p.date), y: p.value, label: shortDay(p.date, true), session: p.session }))} />
+      <Chart key={`${exercise.exercise} ${metric.id}`} title={<h2>{title(exercise.exercise)}</h2>} name={`${title(exercise.exercise)}, ${metricName(metric)}`}
+        note={`${METRIC_NOTES[metric.kind] ?? "Per session."} Warm-ups are not counted.`} x={x} y={y} line reversed={metric.kind === "pace"} points={points} />
     </section>
   );
 }
 
+const PACE = { ...displayOf("time", undefined, {}, 0), unit: "/km" };
+const PULSE = { kind: "number", unit: "bpm" } as const;
+
 function Pace({ sport, points, to }: { sport: string; points: Analytics["paces"][number]["points"]; to: string }) {
-  const rates = points.map((p) => p.heartRate);
-  const [from, until] = [Math.min(...rates) - 3, Math.max(...rates) + 3];
-  const recent = dayNumber(to) - 28;
-  const bySport = points.map((p): Point => ({
-    x: p.heartRate, y: p.pace, session: p.session, label: `${number(p.heartRate)} bpm, ${shortDay(p.date, true)}`, older: dayNumber(p.date) <= recent,
-  }));
+  const shown = useMemo(() => points.map((p): Point => ({
+    x: p.heartRate, y: p.pace, session: p.session, label: `${number(p.heartRate)} bpm, ${shortDay(p.date, true)}`, older: Date.parse(p.date) <= Date.parse(to) - 28 * DAY,
+  })), [points, to]);
+  const name = `Pace against heart rate, ${sport ? sportName(sport).toLowerCase() : "no sport"}`;
   return (
     <section>
-      <Chart title={<h2>Pace against heart rate, {sport ? sportName(sport).toLowerCase() : "no sport"}</h2>} column="Session" reversed points={bySport}
-        y={{ ...displayOf("time", undefined, {}, 0), unit: "/km" }}
-        x={{ from, to: until, ticks: (count) => niceTicks(from, until, count).map((at) => ({ at, text: `${at} bpm` })) }}
-        note={`Faster is higher.${bySport.some((p) => p.older) ? " Filled dots are the last 4 weeks, open ones are older." : ""}`} />
+      <Chart title={<h2>{name}</h2>} name={name} column="Session" reversed points={shown} y={PACE} x={PULSE}
+        note={`Faster is higher.${shown.some((p) => p.older) ? " Filled dots are the last 4 weeks, open ones are older." : ""}`} />
     </section>
   );
 }
 
 function BodyParts({ parts }: { parts: Analytics["bodyParts"] }) {
-  const most = Math.max(...parts.map((p) => p.primary + p.secondary));
+  const options = useMemo((): Plot.PlotOptions => ({
+    marginLeft: 136, marginRight: 64,
+    x: { axis: null }, y: { label: null, domain: parts.map((p) => title(p.part)), tickSize: 0 },
+    color: { domain: ["Main", "Also trained"], range: [INK.data, INK.light], legend: true },
+    marks: [
+      Plot.barX(parts.flatMap((p) => [{ part: title(p.part), sets: p.primary, as: "Main" }, { part: title(p.part), sets: p.secondary, as: "Also trained" }]), { x: "sets", y: "part", fill: "as", insetTop: 3, insetBottom: 3 }),
+      Plot.text(parts, { y: (p) => title(p.part), text: (p) => `${p.primary} + ${p.secondary}`, frameAnchor: "right", textAnchor: "end", dx: 60, fill: INK.text }),
+    ],
+  }), [parts]);
   return (
     <section>
       <h2>Sets by body part</h2>
-      <p className="legend"><span className="key" /> Main <span className="key light" /> Also trained</p>
-      <ul className="parts">{parts.map(({ part, primary, secondary }) => (
-        <li key={part}>
-          <span>{title(part)}</span>
-          <span className="part-bar" aria-hidden="true">{primary > 0 && <span style={{ width: `${(primary / most) * 100}%` }} />}{secondary > 0 && <span className="light" style={{ width: `${(secondary / most) * 100}%` }} />}</span>
-          <span className="part-count">{primary}<small> + {secondary}</small></span>
-        </li>
-      ))}</ul>
+      <PlotView options={options} label="Sets by body part" height={parts.length * 26 + 50} />
       <p className="hint">Sets without warm-ups, by what the exercise packs say each exercise trains.</p>
     </section>
   );

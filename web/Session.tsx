@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { Curve } from "../src/core/analytics.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { StoredSession } from "../src/core/types.ts";
 import { api, type Overview } from "./api.ts";
-import { Chart } from "./Chart.tsx";
+import { Chart, type Point } from "./Chart.tsx";
 import { SessionCard, type Run } from "./Logs.tsx";
-import { clock, displayOf, timeTicks } from "./scale.ts";
+import { clock, displayOf } from "./scale.ts";
 import { title } from "./show.ts";
 
 export function SessionPage({ id, overview, definitionsOf, busy, run, onEdit }: {
@@ -18,17 +19,7 @@ export function SessionPage({ id, overview, definitionsOf, busy, run, onEdit }: 
     <main className="analytics">
       <SessionCard stored={stored} definitions={definitionsOf(stored.logId)} overview={overview} busy={!!busy} onEdit={() => onEdit(stored)}
         onDelete={() => confirm("Delete this session? This cannot be undone.") && void run("Deleting", async () => { await api.remove(stored.id, stored.revision); location.hash = "#logs"; })} />
-      {curves.flatMap((curve) => Object.entries(curve.series).map(([dimension, values]) => {
-        const last = Math.max(curve.times.at(-1) ?? 0, 1);
-        return (
-          <section key={`${curve.id} ${dimension}`}>
-            <Chart title={<h2>{title(dimension)}</h2>} line dots={false} y={displayOf(dimension, undefined, overview.dimensions, 0)}
-              x={{ from: 0, to: last, ticks: (count) => timeTicks(0, last, count).map((at) => ({ at, text: clock(at) })) }}
-              points={values.map((y, i) => ({ x: curve.times[i]!, y, label: `at ${clock(curve.times[i]!)}` }))}
-              {...(curve.step > 1 && { note: `Averages of ${clock(curve.step)} (min:s).` })} />
-          </section>
-        );
-      }))}
+      {curves.flatMap((curve) => Object.keys(curve.series).map((dimension) => <Recorded key={`${curve.id} ${dimension}`} {...{ curve, dimension, overview }} />))}
       <section>
         <details>
           <summary>As it is stored</summary>
@@ -37,5 +28,17 @@ export function SessionPage({ id, overview, definitionsOf, busy, run, onEdit }: 
         </details>
       </section>
     </main>
+  );
+}
+
+const SECONDS = { kind: "seconds" } as const;
+function Recorded({ curve, dimension, overview }: { curve: Curve; dimension: string; overview: Overview }) {
+  const y = useMemo(() => displayOf(dimension, undefined, overview.dimensions, 0), [dimension, overview]);
+  const points = useMemo(() => curve.series[dimension]!.map((y, i): Point => ({ x: curve.times[i]!, y, label: `at ${clock(curve.times[i]!)}` })), [curve, dimension]);
+  return (
+    <section>
+      <Chart title={<h2>{title(dimension)}</h2>} name={title(dimension)} line dots={false} x={SECONDS} y={y} points={points}
+        {...(curve.step > 1 && { note: `Averages of ${clock(curve.step)} (min:s).` })} />
+    </section>
   );
 }

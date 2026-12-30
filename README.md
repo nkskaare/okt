@@ -128,7 +128,7 @@ If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 - readings with their 7 day mean
 - sets by body part
 
-Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. Every chart has a table, and its points lead to the session. A session with a watch file also shows its curves, such as heart rate.
+Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. The charts are drawn with [Observable Plot](https://observablehq.com/plot/), which is built on D3. A session with a watch file also shows its curves, such as heart rate.
 
 ### Exercise packs
 

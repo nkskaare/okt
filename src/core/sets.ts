@@ -92,7 +92,16 @@ export function addAgain(sets: PerformedSet[], now: string): PerformedSet[] {
 export function restAfter(sets: PerformedSet[], index: number): number | undefined {
   const [set, next] = [sets[index]!, sets[index + 1]];
   if (typeof set.rest === "number") return set.rest;
-  if (typeof set.end !== "string" || typeof next?.end !== "string" || typeof next.duration !== "number") return undefined;
-  const rest = (Date.parse(next.end) - Date.parse(set.end)) / 1000 - next.duration;
+  const apart = sinceLast(sets, index + 1);
+  if (apart === undefined || typeof next?.duration !== "number") return undefined;
+  const rest = apart - next.duration;
   return rest >= 0 ? rest : undefined;
+}
+
+/** Seconds from when the set before was finished to when this one was. That is the rest and the set itself. */
+export function sinceLast(sets: PerformedSet[], index: number): number | undefined {
+  const [before, end] = [sets[index - 1]?.end, sets[index]?.end];
+  if (typeof before !== "string" || typeof end !== "string") return undefined;
+  const seconds = (Date.parse(end) - Date.parse(before)) / 1000;
+  return seconds >= 0 ? seconds : undefined;
 }

@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
-import { addAgain, asTag, keepEnds, restAfter, stampEnd } from "../src/core/sets.ts";
+import { addAgain, asTag, keepEnds, restAfter, sinceLast, stampEnd } from "../src/core/sets.ts";
 import type { Entry, PerformedSet, Session } from "../src/core/types.ts";
+import { showRest } from "../web/show.ts";
+import { spec } from "./helpers.ts";
 
 const session = (...entries: Entry[]): Session => ({ id: "x", start: "2026-12-30", entries });
 const squat = (...sets: PerformedSet[]) => ({ exercise: "core/back_squat", sets });
@@ -31,6 +33,10 @@ test("ends follow their sets when others are corrected or removed", () => {
 test("rest is as logged, or worked out when it can be", () => {
   const sets: PerformedSet[] = [{ end: at(10) }, { end: at(13), duration: 60 }, { end: at(15), rest: 30 }, { end: at(20), duration: 600 }, { end: at(21) }];
   expect(sets.map((_, i) => restAfter(sets, i))).toEqual([120, undefined, 30, undefined, undefined]);
+  // Without a duration, the time between two ends is more than the rest.
+  const lifts: PerformedSet[] = [{ reps: 5, end: at(10) }, { reps: 5, end: at(13) }, { reps: 5 }];
+  expect(lifts.map((_, i) => restAfter(lifts, i))).toEqual([undefined, undefined, undefined]);
+  expect(lifts.map((_, i) => sinceLast(lifts, i))).toEqual([undefined, 180, undefined]);
   expect(restAfter([{ end: at(15) }, { end: at(16), duration: 90 }], 0)).toBeUndefined();
 });
 
@@ -47,4 +53,12 @@ test("adding a set again notes when, unless several are added in a row", () => {
 
 test("a tag is always written the same way", () => {
   expect(["Warm-up", "warm up", "WARMUP", "#Paused ", "slow  tempo"].map(asTag)).toEqual(["warmup", "warmup", "warmup", "paused", "slow tempo"]);
+});
+
+test("rest is only called rest when it is known", () => {
+  const { dimensions } = spec;
+  expect(showRest([{ reps: 5, end: at(10) }, { reps: 5, end: at(12) }, { reps: 5, end: at(15) }], dimensions)).toBe("sets 2:00–3:00 apart");
+  expect(showRest([{ duration: 60, end: at(10) }, { duration: 60, end: at(13) }], dimensions)).toBe("rest 2:00");
+  expect(showRest([{ reps: 5, rest: 90, end: at(10) }, { reps: 5, end: at(12) }, { reps: 5, end: at(15) }], dimensions)).toBe("rest 1:30 · sets 3:00 apart");
+  expect(showRest([{ reps: 5 }, { reps: 5 }], dimensions)).toBe("");
 });

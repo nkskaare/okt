@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { flatEntries, restAfter } from "../src/core/sets.ts";
+import { flatEntries, restAfter, sinceLast } from "../src/core/sets.ts";
 import { valueAt, type Curve } from "../src/core/analytics.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { Session, StoredSession } from "../src/core/types.ts";
@@ -18,6 +18,7 @@ export function SessionPage({ id, overview, definitionsOf, busy, run, onEdit }: 
   const finished = useMemo(() => (found ? finishedSets(found.stored.session) : []), [found]);
   if (!found) return <main className={page} />;
   const { stored, curves, yaml } = found;
+  const rested = finished.some((s) => s.rest !== undefined);
   const pulse = curves.find((c) => c.series.heart_rate);
   return (
     <main className={cx(page, "grid max-w-248 grid-cols-1 gap-8 [&>article]:border-0 [&>article]:p-0")}>
@@ -27,8 +28,8 @@ export function SessionPage({ id, overview, definitionsOf, busy, run, onEdit }: 
       {finished.length > 0 && (
         <section className={section}>
           <h2>When each set was finished</h2>
-          <div className="overflow-x-auto"><Table head={["Set", "Finished", "Rest", ...(pulse ? ["Pulse, bpm"] : [])]} rows={finished.map(({ name, end, rest }) =>
-            [name, end.slice(11, 19), rest === undefined ? "–" : clock(rest), ...(pulse ? [valueAt(pulse, "heart_rate", end) ?? "–"] : [])])} /></div>
+          <div className="overflow-x-auto"><Table head={["Set", "Finished", "Since last", ...(rested ? ["Rest after"] : []), ...(pulse ? ["Pulse, bpm"] : [])]} rows={finished.map(({ name, end, since, rest }) =>
+            [name, end.slice(11, 19), since === undefined ? "–" : clock(since), ...(rested ? [rest === undefined ? "–" : clock(rest)] : []), ...(pulse ? [valueAt(pulse, "heart_rate", end) ?? "–"] : [])])} /></div>
         </section>
       )}
       <section className={section}>
@@ -42,9 +43,9 @@ export function SessionPage({ id, overview, definitionsOf, busy, run, onEdit }: 
   );
 }
 
-interface Finished { name: string; end: string; rest: number | undefined }
+interface Finished { name: string; end: string; since: number | undefined; rest: number | undefined }
 const finishedSets = (session: Session): Finished[] => flatEntries(session.entries)
-  .flatMap(({ exercise, sets }) => sets.flatMap(({ end }, i) => (typeof end === "string" ? { name: `${title(exercise)} ${i + 1}`, end, rest: restAfter(sets, i) } : [])))
+  .flatMap(({ exercise, sets }) => sets.flatMap(({ end }, i) => (typeof end === "string" ? { name: `${title(exercise)} ${i + 1}`, end, since: sinceLast(sets, i), rest: restAfter(sets, i) } : [])))
   .sort((a, b) => Date.parse(a.end) - Date.parse(b.end));
 
 const SECONDS = { kind: "seconds" } as const;

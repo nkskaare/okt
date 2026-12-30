@@ -1,5 +1,5 @@
 import type { Dimensions, Exercise, Field, PerformedSet, Sensor, Value } from "../src/core/types.ts";
-import { repeatOf } from "../src/core/sets.ts";
+import { repeatOf, restAfter, sinceLast } from "../src/core/sets.ts";
 import { dimensionOf, formatAmount } from "../src/core/units.ts";
 
 export const words = (id: string) => id.split("/").at(-1)!.replaceAll("_", " ");
@@ -52,11 +52,15 @@ export function showSets(sets: PerformedSet[], exercise: Exercise | undefined, d
   return lines.map(({ text, times }) => (text ? (times > 1 ? `${times} × ${text}` : text) : times > 1 ? `${times} sets` : ""));
 }
 
-/** "rest 1:30", or "rest 1:30–2:00" if it varied. Empty if none was given. */
+/**
+ * "rest 1:30", or "rest 1:30–2:00" if it varied. Where only the times the sets
+ * were finished are known, "sets 2:30 apart". Empty if neither is.
+ */
 export function showRest(sets: PerformedSet[], dimensions: Dimensions): string {
-  const rests = sets.flatMap((s) => (typeof s.rest === "number" ? s.rest : []));
-  if (!rests.length) return "";
-  return `rest ${[...new Set([Math.min(...rests), Math.max(...rests)])].map((r) => formatAmount(r, "time", undefined, dimensions).text).join("–")}`;
+  const range = (seconds: number[]) => [...new Set([Math.min(...seconds), Math.max(...seconds)].map((s) => formatAmount(s, "time", undefined, dimensions).text))].join("–");
+  const rests = sets.flatMap((_, i) => restAfter(sets, i) ?? []);
+  const apart = sets.flatMap((_, i) => (i > 0 && restAfter(sets, i - 1) === undefined ? sinceLast(sets, i) ?? [] : []));
+  return [rests.length && `rest ${range(rests)}`, apart.length && `sets ${range(apart)} apart`].filter(Boolean).join(" · ");
 }
 
 /** "heart rate 140 bpm average, 160 bpm max". Empty for a recording without either. */

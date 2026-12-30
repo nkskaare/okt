@@ -93,6 +93,8 @@ Keyboard dictation and tools such as Wispr Flow type straight into the text box,
 
 While a session is being recorded, a message that adds one set also notes when it was finished: the moment you began to speak, sent the text or tapped **Add again**. A message with several sets notes nothing, since only you know when each of them was. Nor does anything logged afterwards. You can correct or clear the time before saving.
 
+From these times the app shows how far apart the sets were. That is the rest and the set itself, so it is only called rest when you gave it, or when the next set has a duration.
+
 ### Location
 
 Chosen when you start a session, and remembered for each sport:

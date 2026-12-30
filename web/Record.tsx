@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Keyboard, MapPin, MapPinOff, MessageSquareText, Mic, Minus, Pause, Pencil, Play, Plus, Route, Square, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
-import { addAgain, isBlank, lastEnd } from "../src/core/sets.ts";
+import { addAgain, isBlank, lastEnd, sinceLast } from "../src/core/sets.ts";
 import { instantIn } from "../src/core/time.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { toGpx } from "../src/core/track.ts";
@@ -212,9 +212,11 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
           return (
             <div key={path.join()}><table className="w-full">
               <thead><tr><th scope="col" className="py-1 pr-2.5 text-left align-bottom font-semibold">{name}{path.length > 1 && <small> superset</small>}{e.tags?.map((t) => <span key={t} className={cx(tag, "ml-2 font-normal")}>{t}</span>)}</th>{shown.map((f) => <th scope="col" className="py-1 pr-2.5 text-right align-bottom text-xs font-normal text-muted" key={f}>{words(f)} <small>{unitName(fieldOf(definitions.exercise(e.exercise), f), dimensions)}</small></th>)}</tr></thead>
-              <tbody>{e.sets.map((s, i) => (
+              <tbody>{e.sets.map((s, i) => {
+                const since = sinceLast(e.sets, i);
+                return (
                 <tr key={i} className="border-t border-line">
-                  <th scope="row" className="text-left font-normal text-muted">{i + 1}</th>
+                  <th scope="row" className="text-left font-normal whitespace-nowrap text-muted">{i + 1}{since !== undefined && <small className="ml-2" title="Since the set before was finished">+{clock(since * 1000)}</small>}</th>
                   {shown.map((f) => {
                     const on = selected?.path.join() === path.join() && selected.set === i && selected.field === f;
                     const missing = isBlank(s) && f === shown[0];
@@ -225,7 +227,8 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
                     );
                   })}
                 </tr>
-              ))}</tbody>
+                );
+              })}</tbody>
             </table>
               {!isBlank(e.sets.at(-1)) && (
                 <button className={cx(quiet, "flex items-center gap-1.5 pl-0")} aria-label={`Add ${name}, set ${e.sets.length} again`} onClick={() => setSets(path, (s) => addAgain(s, instantIn(new Date(), timeZone)))}>

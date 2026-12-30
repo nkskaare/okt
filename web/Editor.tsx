@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { Check, Pencil, Trash2 } from "lucide-react";
+import { Angry, Check, Frown, Laugh, Meh, Pencil, Smile, Trash2 } from "lucide-react";
 import type { Alias, Dimensions, Effort, Entry, ExerciseEntry, Field, PerformedSet, Sensor, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import { repeatOf } from "../src/core/sets.ts";
@@ -180,6 +180,28 @@ export function AddExercise({ definitions, onAdd, className }: { className?: str
   );
 }
 
+const FACES = [Laugh, Smile, Meh, Frown, Angry];
+/** How hard the session felt. Tapping the chosen one again clears it. */
+function EffortPicker({ value, steps, onChange }: { value: Effort | undefined; steps: string[]; onChange(value: Effort | undefined): void }) {
+  return (
+    <div role="group" aria-label="Effort">
+      <span className="block text-xs text-muted">How hard was it?</span>
+      <div className="mt-1 grid grid-cols-5 gap-1.5">
+        {steps.map((step, i) => {
+          const Face = FACES[i]!;
+          const chosen = value === i + 1;
+          return (
+            <button key={step} type="button" aria-pressed={chosen} onClick={() => onChange(chosen ? undefined : i + 1 as Effort)}
+              className={cx("grid min-w-0 justify-items-center gap-1 px-0 py-2 text-xs", chosen ? "border-accent bg-accent font-semibold text-on-accent" : "border-line bg-transparent text-muted")}>
+              <Face size={28} strokeWidth={1.75} aria-hidden="true" />{step}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** The session as a summary. A pencil opens one part of it for editing at a time. */
 export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass, lastBodyMass, onBodyMass, ...shared }: Shared & {
   session: Session; aliases: Alias[]; onChange(session: Session): void; onAliases(aliases: Alias[]): void;
@@ -208,7 +230,7 @@ export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass,
             <div><h2>{session.sport ? sportName(session.sport) : "Session"}</h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
             <IconButton icon={Pencil} size={18} className="text-muted" label="Edit session" onClick={() => setEditing("session")} />
           </div>
-          <Facts session={session} bodyMass={bodyMass} dimensions={dimensions} />
+          <Facts session={withKey(withKey(session, "effort", undefined), "notes", undefined)} bodyMass={bodyMass} dimensions={dimensions} />
         </header>
       ) : (
       <section className="grid min-w-0 grid-cols-1 gap-2 border-y border-line py-3" aria-label="Session">
@@ -220,10 +242,6 @@ export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass,
           <Labelled label="Place"><input value={session.place ?? ""} onChange={(e) => set("place")(e.target.value)} /></Labelled>
           <Labelled label="Whole session min:s"><AmountInput label="Whole session" value={session.duration} dimension="time" dimensions={dimensions} onChange={set("duration")} /></Labelled>
           <Labelled label="Body weight kg"><AmountInput label="Body weight" value={bodyMass} dimension="body_mass" dimensions={dimensions} placeholder={lastBodyMass === undefined ? undefined : `${formatAmount(lastBodyMass, "body_mass", undefined, dimensions).text}, as before`} onChange={onBodyMass} /></Labelled>
-          <Labelled label="Effort"><select aria-label="Session effort" value={session.effort ?? ""} onChange={(e) => set("effort")(e.target.value ? Number(e.target.value) as Effort : undefined)}>
-            <option value="">–</option>
-            {dimensions.effort!.steps!.map((step, i) => <option key={step} value={i + 1}>{i + 1} {step}</option>)}
-          </select></Labelled>
           {sensors.map((s, i) => !s.file && (
             <fieldset className="min-w-0 [&>input]:w-[48%] [&>input+input]:ml-[4%]" key={i}>
               <legend className="text-xs text-muted">{title(s.dimension)}, average and max</legend>
@@ -245,10 +263,12 @@ export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass,
             <Labelled label="Average heart rate"><AmountInput label="Average heart rate" value={undefined} dimension="heart_rate" dimensions={dimensions}
               onChange={(average) => average !== undefined && setSensors([...sensors, { dimension: "heart_rate", average }])} /></Labelled>
           )}
-          <Labelled label="Notes" wide><input value={session.notes ?? ""} onChange={(e) => set("notes")(e.target.value)} /></Labelled>
         </div>
       </section>
       )}
+
+      <EffortPicker value={session.effort} steps={dimensions.effort!.steps!} onChange={set("effort")} />
+      <Labelled label="Notes"><textarea rows={2} value={session.notes ?? ""} onChange={(e) => set("notes")(e.target.value)} /></Labelled>
 
       <Entries entries={entries} {...shared} onEdit={setEditing} editor={(entry, path) => path === editing && (
         <ExerciseEditor {...shared} entry={entry} onDone={() => setEditing(null)} onChange={(next) => {

@@ -28,6 +28,7 @@ function App() {
   const logs = useHash() === "#logs";
   const [overview, setOverview] = useState<Overview | null>(null);
   const [places, setPlaces] = useState<string[]>([]);
+  const [logged, setLogged] = useState<string[]>([]);
   /** A new session that is over but not saved. */
   const [open, setOpen] = useKept<Open | null>("open", null);
   const [editing, setEditing] = useState<Open | null>(null);
@@ -50,6 +51,7 @@ function App() {
   const reload = useCallback(async () => {
     const [o, sessions] = await Promise.all([api.overview(), api.sessions(200)]);
     setOverview(o);
+    setLogged(sessions.flatMap((s) => s.session.sport ?? []));
     setPlaces([...new Set(sessions.flatMap((s) => s.session.place ?? []))]);
   }, []);
   useEffect(() => void run("Loading", reload), [run, reload]);
@@ -90,7 +92,7 @@ function App() {
               onEdit={(stored) => setEditing({ session: stored.session, stored, questions: [], aliases: [], problems: [], unsaid: [], said: [] })} />
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
           : open ? <Review {...shared} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
-            : <Start {...shared} recording={recording} setOpen={setOpen} />}
+            : <Start {...shared} recording={recording} setOpen={setOpen} logged={logged} />}
     </>
   );
 }

@@ -55,7 +55,8 @@ export interface LanguageModel {
 /** Speech to text. Not needed for dictation tools that type into the text box. */
 export interface Transcriber {
   name: string;
-  transcribe(audio: Uint8Array<ArrayBuffer>, mimeType: string): Promise<string>;
+  /** `hint` has words that are likely to be said, so they are spelled right. */
+  transcribe(audio: Uint8Array<ArrayBuffer>, mimeType: string, hint?: string): Promise<string>;
 }
 
 /** Reads the files of watches and other devices. */

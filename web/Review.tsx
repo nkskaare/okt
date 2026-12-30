@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Watch } from "lucide-react";
 import type { StoredSession } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
@@ -68,7 +69,7 @@ export function FileButton({ busy, onFile }: { busy: string; onFile(file: File):
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button disabled={!!busy} onClick={() => input.current!.click()}>{busy === "Reading file" ? "Reading file…" : "Add watch file"}</button>
+      <button disabled={!!busy} onClick={() => input.current!.click()}><Watch size={20} aria-hidden="true" />{busy === "Reading file" ? "Reading…" : "Watch file"}</button>
       <input ref={input} type="file" hidden aria-label="Watch file" onChange={(e) => {
         const file = e.target.files?.[0];
         // Otherwise choosing the same file again does nothing.

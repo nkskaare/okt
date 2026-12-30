@@ -56,11 +56,12 @@ export function openAiCompatibleModel(endpoint: Endpoint & { reasoningEffort?: s
 export function openAiCompatibleTranscriber(endpoint: Endpoint): Transcriber {
   return {
     name: endpoint.model,
-    async transcribe(audio, mimeType) {
+    async transcribe(audio, mimeType, hint) {
       const form = new FormData();
       const extension = /mp4|m4a/.test(mimeType) ? "mp4" : /ogg/.test(mimeType) ? "ogg" : /wav/.test(mimeType) ? "wav" : "webm";
       form.set("file", new Blob([audio], { type: mimeType }), `speech.${extension}`);
       form.set("model", endpoint.model);
+      if (hint) form.set("prompt", hint);
       const { text } = await post(endpoint, "/audio/transcriptions", form);
       return String(text ?? "").trim();
     },

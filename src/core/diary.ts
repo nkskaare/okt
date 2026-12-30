@@ -135,7 +135,9 @@ export class Diary {
 
   async transcribe(audio: Uint8Array<ArrayBuffer>, mimeType: string): Promise<string> {
     if (!this.outside.transcriber) throw new NotAvailable("Speech to text is not set up.");
-    return this.outside.transcriber.transcribe(audio, mimeType);
+    // Your own names for exercises are the words it is most likely to get wrong.
+    const names = (await this.outside.store.aliases()).slice(-40).map((a) => a.name);
+    return this.outside.transcriber.transcribe(audio, mimeType, [...names, "RPE"].join(", "));
   }
 
   sessions = (limit?: number) => this.outside.store.sessions(limit);

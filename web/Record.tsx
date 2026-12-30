@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ArrowUp, Check, Keyboard, MapPin, MapPinOff, MessageSquareText, Mic, Minus, Pause, Pencil, Play, Plus, Route, Square, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
@@ -11,6 +12,8 @@ import { useKept } from "./kept.ts";
 import { Meter, MessageBox } from "./MessageBox.tsx";
 import { addFile, FileButton, interpret, type Open } from "./Review.tsx";
 import { showValue, title, unitName, words } from "./show.ts";
+import { IconButton } from "./IconButton.tsx";
+import { sportId, sportName, suggestSports } from "./sports.ts";
 import { useVoice } from "./voice.ts";
 
 const clock = (ms: number) => {
@@ -33,47 +36,58 @@ export const Clock = ({ recording: { live } }: { recording: LiveSession }) => {
   return live && <span className={live.pausedAt ? "clock" : "clock on"}>{live.pausedAt ? "Paused" : "Recording"} {clock(activeMs(live, now))}</span>;
 };
 
-const LOCATIONS: [Location, string, string][] = [
-  ["off", "Off", "The phone's location is not used."],
-  ["place", "Place", "Finds you once, to fill in a place you have named before."],
-  ["route", "Route", "Records distance, speed and elevation. Keep this page open: browsers stop the GPS when the screen locks."],
+const LOCATIONS: [Location, string, LucideIcon, string][] = [
+  ["off", "No location", MapPinOff, "Location off"],
+  ["place", "Place", MapPin, "Finds you once, to fill in a place you have named before"],
+  ["route", "Route", Route, "Records distance and speed while this page is open"],
 ];
 
 /** Start a session, or log one that is over. */
-export function Start({ recording, overview, busy, run, setOpen }: { recording: LiveSession; overview: Overview; busy: string; run: Run; setOpen(open: Open): void }) {
-  const [sport, setSport] = useKept("sport", "strength");
+export function Start({ recording, overview, busy, run, setOpen, logged }: {
+  recording: LiveSession; overview: Overview; busy: string; run: Run; setOpen(open: Open): void; logged: string[];
+}) {
+  const [sport, setSport] = useKept("sport", "");
   const [locations, setLocations] = useKept<Record<string, Location>>("locations", {});
   const [text, setText] = useKept("text", "");
-  const location = locations[sport] ?? "off";
-  const sports = ["strength", ...overview.packs.map((p) => p.pack).filter((p, i, all) => !["my", "core"].includes(p) && all.indexOf(p) === i)];
+  const [describing, setDescribing] = useState(text !== "");
+  const id = sportId(sport);
+  const location = locations[id] ?? "off";
+  const { matches, meant, isNew } = suggestSports(sport, logged);
+  const start = () => {
+    setSport(sportName(id));
+    recording.start(id, location);
+  };
   return (
     <main className="start">
-      <section>
-        <h1>New session</h1>
-        <label className="field"><span>Sport</span>
-          <input list="sports" value={sport} onChange={(e) => setSport(e.target.value)} />
-          <datalist id="sports">{sports.map((s) => <option key={s} value={s} />)}</datalist>
-        </label>
-        <fieldset className="field"><legend>Location</legend>
-          <div className="segments">
-            {LOCATIONS.map(([value, label]) => (
-              <label key={value}><input type="radio" name="location" checked={location === value} onChange={() => setLocations({ ...locations, [sport]: value })} />{label}</label>
-            ))}
-          </div>
-          <p className="hint">{LOCATIONS.find(([value]) => value === location)![2]}</p>
-        </fieldset>
-        <button className="primary large" onClick={() => recording.start(sport.trim(), location)}>Start</button>
-      </section>
+      <form onSubmit={(e) => { e.preventDefault(); if (meant) setSport(sportName(meant)); else (document.activeElement as HTMLElement | null)?.blur(); }}>
+        <input className="sport" aria-label="Sport" placeholder="What are you doing?" autoComplete="off" autoCapitalize="sentences" spellCheck enterKeyHint="done"
+          value={sport} onFocus={(e) => e.target.select()} onChange={(e) => setSport(e.target.value)} />
+        <div className="chips" aria-label="Suggestions" role="group">
+          {meant && <button type="button" className="meant" onClick={() => setSport(sportName(meant))}>Did you mean {sportName(meant)}?</button>}
+          {matches.map((s) => <button type="button" key={s} onClick={() => setSport(sportName(s))}>{sportName(s)}</button>)}
+          {isNew && <span className="hint">New sport. Check the spelling, since it is remembered.</span>}
+        </div>
+      </form>
+      <button className="round record" aria-label="Start recording" title="Start recording" onClick={start}><span /></button>
+      <fieldset className="location"><legend>Location</legend>
+        <div>
+          {LOCATIONS.map(([value, label, Icon]) => (
+            <label key={value} title={label}><input type="radio" name="location" aria-label={label} checked={location === value} onChange={() => setLocations({ ...locations, [id]: value })} /><Icon size={20} aria-hidden="true" /></label>
+          ))}
+        </div>
+        <p className="hint">{LOCATIONS.find(([value]) => value === location)![3]}</p>
+      </fieldset>
       <section>
         <h2>Already done?</h2>
-        {overview.model && (
+        <div className="ways">
+          {overview.model && <button aria-expanded={describing} onClick={() => setDescribing(!describing)}><MessageSquareText size={20} aria-hidden="true" />Describe</button>}
+          <FileButton busy={busy} onFile={(file) => void run("Reading file", async () => setOpen(await addFile(null, file)))} />
+          <button disabled={!!busy} onClick={() => setOpen({ session: { id: "draft", start: new Intl.DateTimeFormat("sv-SE").format(new Date()) }, questions: [], aliases: [], problems: [], unsaid: [], said: [] })}><Pencil size={20} aria-hidden="true" />By hand</button>
+        </div>
+        {describing && overview.model && (
           <MessageBox text={text} setText={setText} busy={busy} run={run} canRecord={overview.transcriber !== null} placeholder="Leg extensions, 35 kilos, 10 reps, 2 sets"
             onText={(said) => void run("Reading", async () => { setOpen(await interpret(null, said)); setText(""); })} />
         )}
-        <div className="actions">
-          <FileButton busy={busy} onFile={(file) => void run("Reading file", async () => setOpen(await addFile(null, file)))} />
-          <button disabled={!!busy} onClick={() => setOpen({ session: { id: "draft", start: new Intl.DateTimeFormat("sv-SE").format(new Date()) }, questions: [], aliases: [], problems: [], unsaid: [], said: [] })}>Fill in by hand</button>
-        </div>
       </section>
     </main>
   );
@@ -151,10 +165,19 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
     <main className="live">
       <div className="live-log">
         <div className="live-top">
-          <span>{session.sport ? title(session.sport) : "Session"}</span>
-          <input list="places" aria-label="Place" placeholder="Place" value={session.place ?? ""} onChange={(e) => edit(withKey(session, "place", e.target.value))} />
-          <datalist id="places">{places.map((p) => <option key={p} value={p} />)}</datalist>
+          <h1>{session.sport ? sportName(session.sport) : "Session"}</h1>
+          {live.pausedAt ? (
+            <>
+              <IconButton icon={Play} label="Resume" onClick={recording.resume} />
+              <IconButton icon={Square} label="Finish session" className="stop" disabled={!!busy || waiting > 0 || failed !== undefined} onClick={() => void finish(true)} />
+            </>
+          ) : <IconButton icon={Pause} label="Pause or finish" onClick={recording.pause} />}
         </div>
+        <label className="live-place"><MapPin size={18} aria-hidden="true" />
+          <input list="places" aria-label="Place" placeholder="Add place" value={session.place ?? ""} onChange={(e) => edit(withKey(session, "place", e.target.value))} />
+          <datalist id="places">{places.map((p) => <option key={p} value={p} />)}</datalist>
+        </label>
+        {routeFailed && !busy && <button onClick={() => void finish(false)}>Finish without the route</button>}
         <dl className="metrics">
           <div><dt>{live.pausedAt ? "Paused" : "Time"}</dt><dd>{clock(activeMs(live, now))}</dd></div>
           {live.location === "route" ? (
@@ -220,27 +243,29 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
             {!waiting && live.unsaid.length > 0 && <p className="notice">Not in your words, so check: {live.unsaid.join(", ")}</p>}
           </div>
         )}
-        {(voiceError) && <p className="error" role="alert">{voiceError}</p>}
+        {voiceError && <p className="error" role="alert">{voiceError}</p>}
 
-        {voice.levels ? (
-          <><Meter levels={voice.levels} /><div className="big-actions"><button onClick={voice.cancel}>Cancel</button><button className="primary" onClick={voice.send}>Send</button></div></>
-        ) : overview.model && (typing || !overview.transcriber) ? (
+        {overview.model && (voice.levels ? (
+          <>
+            <Meter levels={voice.levels} />
+            <div className="controls">
+              <IconButton icon={X} label="Cancel" onClick={voice.cancel} />
+              <IconButton icon={ArrowUp} size={32} label="Send" className="round primary" onClick={voice.send} />
+            </div>
+          </>
+        ) : typing || !overview.transcriber ? (
           <form className="type" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { send(text.trim(), about); setText(""); setSelected(null); setTyping(false); } }}>
+            {overview.transcriber && <IconButton icon={Mic} label="Speak instead" onClick={() => setTyping(false)} />}
             <input aria-label="Message" autoFocus={typing} enterKeyHint="send" placeholder={questions.length ? "Answer here" : "Squats, 5 at 80 kilos"} value={text} onChange={(e) => setText(e.target.value)} />
-            <button className="primary" disabled={!text.trim()}>Send</button>
-            {overview.transcriber && <button type="button" onClick={() => setTyping(false)}>Back</button>}
+            <IconButton icon={ArrowUp} label="Send" type="submit" className="primary" disabled={!text.trim()} />
           </form>
-        ) : overview.model && (
-          <div className="big-actions"><button onClick={() => setTyping(true)}>Type</button><button className="primary" onClick={() => void voice.start()}>{selected ? "Say the right one" : questions.length && !waiting ? "Answer" : "Speak"}</button></div>
-        )}
-        {!voice.levels && !selected && (
-          <div className="actions session-actions">
-            <button onClick={live.pausedAt ? recording.resume : recording.pause}>{live.pausedAt ? "Resume" : "Pause"}</button>
-            {live.before && last?.status === "done" && <button onClick={recording.undo}>Undo message</button>}
-            <button disabled={!!busy || waiting > 0 || failed !== undefined} onClick={() => void finish(true)}>{busy === "Finishing" ? "Finishing…" : "Finish session"}</button>
-            {routeFailed && !busy && <button onClick={() => void finish(false)}>Finish without the route</button>}
+        ) : (
+          <div className="controls">
+            <IconButton icon={Keyboard} label="Type" onClick={() => setTyping(true)} />
+            <IconButton icon={Mic} size={32} label={selected ? "Say the right value" : questions.length && !waiting ? "Answer" : "Speak"} className="round primary" onClick={() => void voice.start()} />
+            {!selected && live.before && last?.status === "done" && <IconButton icon={Undo2} label="Undo message" onClick={recording.undo} />}
           </div>
-        )}
+        ))}
       </section>
     </main>
   );
@@ -265,9 +290,13 @@ function Correct({ name, heard, value, field, exercise, definitions, dimensions,
   const unit = numeric && typeof value === "number" ? formatAmount(value, dimension, showAs, dimensions).unit : "";
   return (
     <div className="correct">
-      <div><h2>{name}</h2>{heard && <p className="hint">Heard “{heard}”</p>}</div>
-      {numeric ? <div className="stepper"><button aria-label="Less" onClick={() => step(-1)}>−</button><span>{input}{unit && <small>{unit}</small>}</span><button aria-label="More" onClick={() => step(1)}>+</button></div> : input}
-      <div className="actions"><button onClick={onDelete}>Delete set</button><button onClick={onUndo}>Undo</button><button onClick={onClose}>Done</button></div>
+      <div className="correct-top">
+        <div><h2>{name}</h2>{heard && <p className="hint">Heard “{heard}”</p>}</div>
+        <IconButton icon={Trash2} label="Delete set" onClick={onDelete} />
+        <IconButton icon={Undo2} label="Undo change" onClick={onUndo} />
+        <IconButton icon={Check} label="Done" onClick={onClose} />
+      </div>
+      {numeric ? <div className="stepper"><IconButton icon={Minus} label="Less" onClick={() => step(-1)} /><span>{input}{unit && <small>{unit}</small>}</span><IconButton icon={Plus} label="More" onClick={() => step(1)} /></div> : input}
     </div>
   );
 }

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
+import { Pencil, Trash2 } from "lucide-react";
 import type { Entry, StoredMeasurement, StoredSession } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import { formatAmount } from "../src/core/units.ts";
 import { api, type Overview } from "./api.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
 import { showDay, showSensor, showSets, title, words } from "./show.ts";
+import { IconButton } from "./IconButton.tsx";
+import { sportName } from "./sports.ts";
 import { ThemePicker } from "./ThemePicker.tsx";
 
 export type Run = (what: string, action: () => Promise<void>) => Promise<void>;
@@ -96,8 +99,8 @@ function SessionCard({ stored: { session }, definitions, overview, busy, onEdit,
   return (
     <article className="session">
       <header>
-        <div><h2>{session.sport ? title(session.sport) : "Session"}</h2><time dateTime={session.start}>{showDay(session.start)}</time></div>
-        <div><button className="quiet" disabled={busy} onClick={onEdit}>Edit</button><button className="quiet" disabled={busy} onClick={onDelete}>Delete</button></div>
+        <div><h2>{session.sport ? sportName(session.sport) : "Session"}</h2><time dateTime={session.start}>{showDay(session.start)}</time></div>
+        <div><IconButton icon={Pencil} size={18} label="Edit" disabled={busy} onClick={onEdit} /><IconButton icon={Trash2} size={18} label="Delete" disabled={busy} onClick={onDelete} /></div>
       </header>
       {facts.length > 0 && <p className="facts">{facts.join(" · ")}</p>}
       {session.entries && <ul>{session.entries.map(show)}</ul>}

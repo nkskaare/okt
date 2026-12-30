@@ -1,5 +1,7 @@
 import { type CSSProperties, useRef } from "react";
+import { ArrowUp, LoaderCircle, Mic, X } from "lucide-react";
 import { api } from "./api.ts";
+import { IconButton } from "./IconButton.tsx";
 import type { Run } from "./Logs.tsx";
 import { useVoice, VOICE_BARS } from "./voice.ts";
 
@@ -27,12 +29,17 @@ export function MessageBox({ text, setText, onText, busy, run, canRecord, placeh
         <textarea aria-label="Message" rows={2} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && submit()} />
       )}
-      <div className="actions">
-        {canRecord && (voice.levels
-          ? <><button type="button" className="primary" onClick={voice.send}>Done speaking</button><button type="button" onClick={voice.cancel}>Cancel</button></>
-          : <button type="button" className={text.trim() ? "" : "primary"} disabled={!!busy} onClick={() => void voice.start()}>{busy === "Listening" ? "Writing it down…" : "Speak"}</button>)}
-        {!voice.levels && <button className={text.trim() || !canRecord ? "primary" : ""} disabled={!text.trim() || !!busy}>{busy === "Reading" ? "Reading…" : "Send"}</button>}
-      </div>
+      {voice.levels ? (
+        <>
+          <IconButton icon={X} label="Cancel" onClick={voice.cancel} />
+          <IconButton icon={ArrowUp} label="Done speaking" className="primary" onClick={voice.send} />
+        </>
+      ) : (
+        <>
+          {canRecord && <IconButton icon={busy === "Listening" ? LoaderCircle : Mic} label={busy === "Listening" ? "Writing it down" : "Speak"} disabled={!!busy} className={`${text.trim() ? "" : "primary"} ${busy === "Listening" ? "busy" : ""}`} onClick={() => void voice.start()} />}
+          {(text.trim() || !canRecord) && <IconButton icon={busy === "Reading" ? LoaderCircle : ArrowUp} label={busy === "Reading" ? "Reading" : "Send"} type="submit" className={`primary ${busy === "Reading" ? "busy" : ""}`} disabled={!text.trim() || !!busy} />}
+        </>
+      )}
     </form>
   );
 }

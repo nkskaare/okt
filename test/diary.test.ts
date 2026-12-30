@@ -119,3 +119,11 @@ test("HTTP", async () => {
   expect((await locked.request("/api/health")).status).toBe(200);
   expect((await locked.request("/api/sessions", { headers: { authorization: `Basic ${btoa("okt:secret")}` } })).status).toBe(200);
 });
+
+test("speech to text is told your own exercise names", async () => {
+  let hint: string | undefined;
+  const { diary } = setup([], { transcriber: { name: "test", transcribe: async (_audio, _type, words) => { hint = words; return "ok"; } } });
+  await diary.add({ id: "draft", start: "2026-12-30", entries: [{ exercise: "core/leg_extension", sets: [{ reps: 10 }] }] }, [{ name: "beinspark", exercise: "core/leg_extension" }]);
+  await diary.transcribe(new Uint8Array(1), "audio/webm");
+  expect(hint).toBe("beinspark, RPE");
+});

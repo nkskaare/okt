@@ -10,10 +10,10 @@ Status: early prototype.
 
 ## How it works
 
-1. Press **Start** when you begin. The session keeps the time, and the place or the route if you want.
-2. Send voice messages along the way, such as "squats, five at eighty" and then "same again". Typing works too.
+1. Write your sport and press the record button. The session keeps the time, and the place or the route if you want.
+2. Tap the microphone to send voice messages along the way, such as "squats, five at eighty" and then "same again". Typing works too.
 3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Plain repeats such as "same again" are handled without it. Tap a number to correct it.
-4. **Finish session** shows everything for a last check. Numbers that were not in your words are pointed out.
+4. Pause, then finish. Everything is shown for a last check. Numbers that were not in your words are pointed out.
 5. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
 6. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.
 
@@ -66,7 +66,7 @@ Keys are only read from the server's environment. They are never typed into the 
 
 ### Speech
 
-The **Speak** button needs a server that turns speech into text. One is bundled, and keeps your voice on your machine. Uncomment its two lines in `.env`, start it, and download a model once:
+The microphone button needs a server that turns speech into text. One is bundled, and keeps your voice on your machine. Uncomment its two lines in `.env`, start it, and download a model once:
 
 ```bash
 docker compose --profile speech up -d --build
@@ -75,6 +75,8 @@ docker compose --profile speech up -d --build
 ```bash
 docker compose exec speech curl -X POST http://localhost:8000/v1/models/Systran/faster-whisper-small
 ```
+
+This is [Speaches](https://github.com/speaches-ai/speaches) running OpenAI's open Whisper model. If it mishears you, `deepdml/faster-whisper-large-v3-turbo-ct2` is more accurate, but about four times slower without a graphics card. The names you have taught the app are sent along, so it spells them right.
 
 Any other server with an OpenAI-style `/audio/transcriptions` works too. Browsers only allow the microphone over HTTPS or on localhost.
 

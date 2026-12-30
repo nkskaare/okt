@@ -24,6 +24,7 @@ const env = z.object({
   TRANSCRIBE_BASE_URL: optional,
   TRANSCRIBE_MODEL: optional,
   TRANSCRIBE_API_KEY: optional,
+  TRANSCRIBE_LANGUAGE: optional,
 }).parse(process.env);
 
 function languageModel(): LanguageModel | null {
@@ -36,7 +37,7 @@ function languageModel(): LanguageModel | null {
 function transcriber(): Transcriber | null {
   if (!env.TRANSCRIBE_BASE_URL) return null;
   if (!env.TRANSCRIBE_MODEL) throw new Error("TRANSCRIBE_BASE_URL needs TRANSCRIBE_MODEL");
-  return openAiCompatibleTranscriber({ baseUrl: env.TRANSCRIBE_BASE_URL, model: env.TRANSCRIBE_MODEL, apiKey: env.TRANSCRIBE_API_KEY });
+  return openAiCompatibleTranscriber({ baseUrl: env.TRANSCRIBE_BASE_URL, model: env.TRANSCRIBE_MODEL, apiKey: env.TRANSCRIBE_API_KEY, language: env.TRANSCRIBE_LANGUAGE });
 }
 
 const store = await MongoStore.connect(env.MONGODB_URL);

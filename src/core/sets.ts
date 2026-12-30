@@ -64,6 +64,24 @@ export function stampEnd(before: Session, after: Session, end: string): Session 
   return withSets(after, (set) => (set === added[0] ? { ...set, end } : set));
 }
 
+/** When the last of these sets was finished, in milliseconds. Null if none of them says. */
+export function lastEnd(sets: PerformedSet[]): number | null {
+  const ends = sets.flatMap((s) => (typeof s.end === "string" ? Date.parse(s.end) : []));
+  return ends.length ? Math.max(...ends) : null;
+}
+
+/** Sets logged closer than this were not done one after the other. */
+const CATCHING_UP = 15_000;
+/**
+ * The last set once more, finished just now. Several in quick succession is
+ * someone catching up, and nobody knows when those were finished.
+ */
+export function addAgain(sets: PerformedSet[], now: string): PerformedSet[] {
+  const before = lastEnd(sets);
+  const justNow = before === null || Date.parse(now) - before >= CATCHING_UP;
+  return [...sets, { ...repeatOf(sets.at(-1)!), ...(justNow && { end: now }) }];
+}
+
 /** Seconds of rest after a set: as logged, or else worked out from when the next one started. */
 export function restAfter(sets: PerformedSet[], index: number): number | undefined {
   const [set, next] = [sets[index]!, sets[index + 1]];

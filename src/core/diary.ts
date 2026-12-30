@@ -138,6 +138,13 @@ export class Diary {
     return result.draft;
   }
 
+  /** What is wrong with speech to text, or null if it works. */
+  async speechProblem(): Promise<string | null> {
+    const { transcriber } = this.outside;
+    if (!transcriber) return "Not set up.";
+    return transcriber.check().then(() => null, (e: Error) => e.message);
+  }
+
   async transcribe(audio: Uint8Array<ArrayBuffer>, mimeType: string): Promise<string> {
     if (!this.outside.transcriber) throw new NotAvailable("Speech to text is not set up.");
     // Your own names for exercises are the words it is most likely to get wrong.

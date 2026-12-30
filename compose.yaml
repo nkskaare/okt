@@ -35,12 +35,24 @@ services:
       OLLAMA_CONTEXT_LENGTH: "16384"
     volumes: ["ollama:/root/.ollama"]
 
-  # Local speech to text. Starts only with: docker compose --profile speech up
+  # Local speech to text. Starts when .env has COMPOSE_PROFILES=speech.
   speech:
     image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
     profiles: [speech]
     restart: unless-stopped
+    environment:
+      # Never unload the model: the first message after a pause would take much longer.
+      WHISPER__TTL: "-1"
+      WHISPER__COMPUTE_TYPE: int8
     volumes: ["speech:/home/ubuntu/.cache/huggingface/hub"]
+
+  # Downloads the speech model the first time, then stops.
+  speech-model:
+    image: ghcr.io/speaches-ai/speaches:0.8.3-cpu
+    profiles: [speech]
+    depends_on: [speech]
+    entrypoint: [curl, -sS, --fail-with-body, --retry, "30", --retry-delay, "2", --retry-all-errors, -X, POST]
+    command: ["http://speech:8000/v1/models/${TRANSCRIBE_MODEL:-Systran/faster-whisper-small}"]
 
 volumes:
   mongo:

@@ -7,6 +7,7 @@ import { api, type Overview } from "./api.ts";
 import { SessionEditor } from "./Editor.tsx";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
+import { canListen } from "./voice.ts";
 import { cx, error, notice, page, primary, question } from "./ui.ts";
 
 export interface Open extends Draft {
@@ -44,7 +45,7 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
   });
   const asking = open.questions.length > 0;
   const box = overview.model && (
-    <MessageBox text={text} setText={setText} onText={say} busy={busy} run={run} canRecord={overview.transcriber !== null}
+    <MessageBox text={text} setText={setText} onText={say} busy={busy} run={run} canRecord={overview.transcriber !== null && canListen()}
       placeholder={asking ? "Answer here" : "Say what to change or add"} />
   );
   return (

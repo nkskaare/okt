@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronRight, FileUp } from "lucide-react";
 import type { Pack } from "../src/core/types.ts";
 import { api, type Overview } from "./api.ts";
@@ -6,7 +6,8 @@ import { sportName } from "./sports.ts";
 import { title, words } from "./show.ts";
 import { ThemePicker } from "./ThemePicker.tsx";
 import type { Run } from "./Logs.tsx";
-import { cx, hint, page, primary, quiet, section } from "./ui.ts";
+import { canListen } from "./voice.ts";
+import { cx, hint, notice, page, primary, quiet, section } from "./ui.ts";
 
 interface Props {
   overview: Overview;
@@ -37,11 +38,24 @@ export function Settings(props: Props) {
         <h2>This server</h2>
         <dl className="grid gap-2">
           <div><dt className="text-xs text-muted">AI model</dt><dd className="wrap-anywhere">{overview.model ?? "None"}</dd></div>
-          <div><dt className="text-xs text-muted">Speech to text</dt><dd className="wrap-anywhere">{overview.transcriber ?? "None, so use your keyboard's dictation"}</dd></div>
+          <div><dt className="text-xs text-muted">Speech to text</dt><dd className="wrap-anywhere">{overview.transcriber ?? "None, so use your keyboard's dictation"}</dd>{overview.transcriber && <SpeechStatus />}</div>
         </dl>
         <p className={hint}>Chosen in the server's .env file. <a href="https://github.com/nkskaare/okt">Source code</a>, under the AGPL-3.0 licence.</p>
       </section>
     </main>
+  );
+}
+
+/** Two things can be missing besides the setting: the speech server, and HTTPS. */
+function SpeechStatus() {
+  const [problem, setProblem] = useState<string | null>("Checking…");
+  useEffect(() => void api.speechProblem().then((s) => setProblem(s.problem), (e: Error) => setProblem(e.message)), []);
+  const blocked = !canListen();
+  return (
+    <>
+      <dd className={problem ? cx(notice, "wrap-anywhere") : hint}>{problem ?? "Running."}</dd>
+      {blocked && <dd className={notice}>The browser blocks the microphone here, since this page is not on HTTPS. Open it at its https:// address.</dd>}
+    </>
   );
 }
 

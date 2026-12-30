@@ -133,7 +133,7 @@ test("HTTP", async () => {
 
 test("speech to text is told your own exercise names", async () => {
   let hint: string | undefined;
-  const { diary } = setup([], { transcriber: { name: "test", transcribe: async (_audio, _type, words) => { hint = words; return "ok"; } } });
+  const { diary } = setup([], { transcriber: { name: "test", check: async () => {}, transcribe: async (_audio, _type, words) => { hint = words; return "ok"; } } });
   await diary.add({ id: "draft", start: "2026-12-30", entries: [{ exercise: "core/leg_extension", sets: [{ reps: 10 }] }] }, [{ name: "beinspark", exercise: "core/leg_extension" }]);
   await diary.transcribe(new Uint8Array(1), "audio/webm");
   expect(hint).toBe("beinspark, RPE");

@@ -42,6 +42,7 @@ export const api = {
   session: (id: string) => call<{ stored: StoredSession; yaml: string; curves: Curve[] }>("GET", `/sessions/${encodeURIComponent(id)}`),
   analytics: (period: Period) => call<Analytics>("GET", `/analytics?period=${period}&timeZone=${encodeURIComponent(timeZone)}`),
   interpret: (said: Line[], current?: Session, logId?: string) => call<Draft>("POST", "/interpret", { said, timeZone, current, logId }),
+  speechProblem: () => call<{ problem: string | null }>("GET", "/transcribe"),
   transcribe: (audio: Blob) => call<{ text: string }>("POST", "/transcribe", audio.type ? audio : new Blob([audio], { type: "audio/webm" })),
   /** Stores the file, and gives a draft with it: a new one, or the current session. */
   addRecording: async (file: File, current?: Session, logId?: string) => {

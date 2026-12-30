@@ -62,6 +62,8 @@ export interface Transcriber {
   name: string;
   /** `hint` has words that are likely to be said, so they are spelled right. */
   transcribe(audio: Uint8Array<ArrayBuffer>, mimeType: string, hint?: string): Promise<string>;
+  /** Throws ServiceError, with what is wrong, if it cannot be used now. */
+  check(): Promise<void>;
 }
 
 /** Reads the files of watches and other devices. */

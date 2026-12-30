@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Keyboard, MapPin, MapPinOff, MessageSquareText, Mic, Minus, Pause, Pencil, Play, Plus, Route, Square, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
-import { isBlank } from "../src/core/sets.ts";
+import { addAgain, isBlank, lastEnd } from "../src/core/sets.ts";
+import { instantIn } from "../src/core/time.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { toGpx } from "../src/core/track.ts";
-import { api, type Overview } from "./api.ts";
+import { api, timeZone, type Overview } from "./api.ts";
 import { AddExercise, replaceAt, ValueInput, withKey } from "./Editor.tsx";
 import { activeMs, type LiveSession, type Location } from "./live.ts";
 import type { Run } from "./Logs.tsx";
@@ -15,8 +16,8 @@ import { addFile, FileButton, interpret, type Open } from "./Review.tsx";
 import { fieldOf, showValue, title, unitName, words } from "./show.ts";
 import { IconButton } from "./IconButton.tsx";
 import { sportId, sportName, suggestSports } from "./sports.ts";
-import { useVoice } from "./voice.ts";
-import { cx, error, hint, notice, question } from "./ui.ts";
+import { canListen, useVoice } from "./voice.ts";
+import { cx, error, hint, notice, question, quiet } from "./ui.ts";
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -91,7 +92,7 @@ export function Start({ recording, overview, busy, run, setOpen, logged }: {
           <button className={WAY} disabled={!!busy} onClick={() => setOpen({ session: { id: "draft", start: new Intl.DateTimeFormat("sv-SE").format(new Date()) }, questions: [], aliases: [], problems: [], unsaid: [], said: [] })}><Pencil size={20} aria-hidden="true" />By hand</button>
         </div>
         {describing && overview.model && (
-          <MessageBox text={text} setText={setText} busy={busy} run={run} canRecord={overview.transcriber !== null} placeholder="Leg extensions, 35 kilos, 10 reps, 2 sets"
+          <MessageBox text={text} setText={setText} busy={busy} run={run} canRecord={overview.transcriber !== null && canListen()} placeholder="Leg extensions, 35 kilos, 10 reps, 2 sets"
             onText={(said) => void run("Reading", async () => { setOpen(await interpret(null, said)); setText(""); })} />
         )}
       </section>
@@ -123,6 +124,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
   const live = recording.live!;
   const { session, messages, questions } = live;
   const { dimensions } = overview;
+  const speech = overview.transcriber !== null && canListen();
   const now = useNow(!live.pausedAt);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [typing, setTyping] = useState(false);
@@ -147,6 +149,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
   const setValue = (value: Value | undefined) => setSets(selected!.path, (s) => replaceAt(s, selected!.set, withKey(s[selected!.set]!, selected!.field, value)));
 
   const last = messages.at(-1);
+  const latest = Math.max(last?.at ?? 0, lastEnd(all.flatMap((e) => e.entry.sets)) ?? 0);
   const waiting = messages.filter((m) => m.status === "waiting").length;
   const failed = messages.find((m) => m.status === "failed");
   const { distance, moving } = track;
@@ -193,7 +196,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
             </>
           ) : (
             <>
-              <div><dt className="text-xs text-muted">Last message</dt><dd className="text-[1.75rem] leading-9 font-medium">{last ? clock(now - last.at) : "–"}</dd></div>
+              <div><dt className="text-xs text-muted">Since last</dt><dd className="text-[1.75rem] leading-9 font-medium">{latest ? clock(now - latest) : "–"}</dd></div>
               <div><dt className="text-xs text-muted">Sets</dt><dd className="text-[1.75rem] leading-9 font-medium">{sets}</dd></div>
             </>
           )}
@@ -207,7 +210,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
           const shown = [...(used.length ? used : Object.keys(fields).slice(0, 2)), ...["side", "rest"].filter((f) => e.sets.some((s) => f in s))];
           const name = title(e.exercise);
           return (
-            <table className="w-full" key={path.join()}>
+            <div key={path.join()}><table className="w-full">
               <thead><tr><th scope="col" className="py-1 pr-2.5 text-left align-bottom font-semibold">{name}{path.length > 1 && <small> superset</small>}</th>{shown.map((f) => <th scope="col" className="py-1 pr-2.5 text-right align-bottom text-xs font-normal text-muted" key={f}>{words(f)} <small>{unitName(fieldOf(definitions.exercise(e.exercise), f), dimensions)}</small></th>)}</tr></thead>
               <tbody>{e.sets.map((s, i) => (
                 <tr key={i} className="border-t border-line">
@@ -224,6 +227,12 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
                 </tr>
               ))}</tbody>
             </table>
+              {!isBlank(e.sets.at(-1)) && (
+                <button className={cx(quiet, "flex items-center gap-1.5 pl-0")} aria-label={`Add ${name}, set ${e.sets.length} again`} onClick={() => setSets(path, (s) => addAgain(s, instantIn(new Date(), timeZone)))}>
+                  <Plus size={18} aria-hidden="true" />Add again
+                </button>
+              )}
+            </div>
           );
         })}
         {!all.length && <p className="py-8 text-muted">{live.location === "route" ? "Say anything worth noting, such as intervals or how it feels." : "Say each set when it is done, or everything at once."}</p>}
@@ -259,9 +268,9 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
               <IconButton icon={ArrowUp} size={32} label="Send" look="primary" shape="large" onClick={voice.send} />
             </div>
           </>
-        ) : typing || !overview.transcriber ? (
+        ) : typing || !speech ? (
           <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { send(text.trim(), about); setText(""); setSelected(null); setTyping(false); } }}>
-            {overview.transcriber && <IconButton icon={Mic} label="Speak instead" onClick={() => setTyping(false)} />}
+            {speech && <IconButton icon={Mic} label="Speak instead" onClick={() => setTyping(false)} />}
             <input className="min-w-0" aria-label="Message" autoFocus={typing} enterKeyHint="send" placeholder={questions.length ? "Answer here" : "Squats, 5 at 80 kilos"} value={text} onChange={(e) => setText(e.target.value)} />
             <IconButton icon={ArrowUp} label="Send" type="submit" look="primary" disabled={!text.trim()} />
           </form>

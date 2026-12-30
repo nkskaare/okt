@@ -57,6 +57,7 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
     const { said, timeZone, current, logId } = Interpret.parse(await c.req.json());
     return c.json(await diary.interpret(said, timeZone, current, logId));
   });
+  app.get("/api/transcribe", async (c) => c.json({ problem: await diary.speechProblem() }));
   app.post("/api/transcribe", async (c) =>
     c.json({ text: await diary.transcribe(new Uint8Array(await c.req.arrayBuffer()), c.req.header("content-type")!) }));
   app.post("/api/sessions", async (c) => {

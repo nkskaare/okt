@@ -12,7 +12,7 @@ Status: early prototype.
 
 1. Write your sport and press the record button. The session keeps the time, and the place or the route if you want.
 2. Tap the microphone to send voice messages along the way, such as "squats, five at eighty" and then "same again". Typing works too.
-3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Plain repeats such as "same again" are handled without it. Tap a number to correct it.
+3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Plain repeats such as "same again" are handled without it, and **Add again** repeats a set with one tap, also without a connection. Tap a number to correct it.
 4. Pause, then finish. Everything is shown for a last check. Numbers that were not in your words are pointed out.
 5. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
 6. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.
@@ -66,25 +66,32 @@ Keys are only read from the server's environment. They are never typed into the 
 
 ### Speech
 
-The microphone button needs a server that turns speech into text. One is bundled, and keeps your voice on your machine. Uncomment its two lines in `.env`, start it, and download a model once:
+The microphone button needs two things: a server that turns speech into text, and HTTPS, since browsers block the microphone on other pages than localhost. For HTTPS, see [Use it from your phone](#use-it-from-your-phone).
+
+A speech server is bundled, and keeps your voice on your machine. Add this to `.env`:
 
 ```bash
-docker compose --profile speech up -d --build
+COMPOSE_PROFILES=speech
+TRANSCRIBE_BASE_URL=http://speech:8000/v1
+TRANSCRIBE_MODEL=Systran/faster-whisper-small
+TRANSCRIBE_LANGUAGE=en
 ```
 
 ```bash
-docker compose exec speech curl -X POST http://localhost:8000/v1/models/Systran/faster-whisper-small
+docker compose up -d --build
 ```
 
-This is [Speaches](https://github.com/speaches-ai/speaches) running OpenAI's open Whisper model. If it mishears you, `deepdml/faster-whisper-large-v3-turbo-ct2` is more accurate, but about four times slower without a graphics card. The names you have taught the app are sent along, so it spells them right.
+The model is downloaded the first time. **Settings** in the app says whether speech works, and what is missing if not.
 
-Any other server with an OpenAI-style `/audio/transcriptions` works too. Browsers only allow the microphone over HTTPS or on localhost.
+This is [Speaches](https://github.com/speaches-ai/speaches) running OpenAI's open Whisper model. If it mishears you, set the model to `deepdml/faster-whisper-large-v3-turbo-ct2`. It is more accurate, but about three times slower without a graphics card. `TRANSCRIBE_LANGUAGE` is the language you speak, such as `en` or `no`. Without it, the server guesses the language of every message, which takes about as long as writing it down, and goes wrong with short ones. The names you have taught the app are sent along, so it spells them right.
+
+Any other server with an OpenAI-style `/audio/transcriptions` works too.
 
 Keyboard dictation and tools such as Wispr Flow type straight into the text box, so they need none of this.
 
 ### When a set was finished
 
-While a session is being recorded, a message that adds one set also notes when it was finished: the moment you began to speak, or sent the text. A message with several sets notes nothing, since only you know when each of them was. Nor does anything logged afterwards. You can correct or clear the time before saving.
+While a session is being recorded, a message that adds one set also notes when it was finished: the moment you began to speak, sent the text or tapped **Add again**. A message with several sets notes nothing, since only you know when each of them was. Nor does anything logged afterwards. You can correct or clear the time before saving.
 
 ### Location
 
@@ -119,6 +126,8 @@ The app is only reachable from the machine it runs on. Do not put it on the open
 ```bash
 tailscale serve --bg 3000
 ```
+
+If the address hangs, **HTTPS Certificates** may be off in Tailscale's [DNS settings](https://login.tailscale.com/admin/dns). `tailscale serve --bg --http=80 3000` works without them, but then the browser blocks the microphone and location.
 
 If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 

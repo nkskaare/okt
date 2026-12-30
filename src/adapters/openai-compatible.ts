@@ -8,17 +8,17 @@ export interface Endpoint {
   apiKey?: string;
 }
 
-async function post({ baseUrl, model, apiKey }: Endpoint, path: string, body: FormData | string): Promise<any> {
+async function request({ baseUrl, model, apiKey }: Endpoint, path: string, body?: FormData | string, seconds = 300): Promise<any> {
   let response: Response;
   try {
     response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
-      method: "POST",
+      method: body === undefined ? "GET" : "POST",
       headers: {
         ...(typeof body === "string" && { "content-type": "application/json" }),
         ...(apiKey && { authorization: `Bearer ${apiKey}` }),
       },
       body,
-      signal: AbortSignal.timeout(5 * 60_000),
+      signal: AbortSignal.timeout(seconds * 1000),
     });
   } catch (e) {
     throw new ServiceError(`Could not get an answer from ${model} at ${baseUrl}: ${(e as Error).message}`);
@@ -37,7 +37,7 @@ export function openAiCompatibleModel(endpoint: Endpoint & { reasoningEffort?: s
   return {
     name: endpoint.model,
     async complete({ system, user, schema }) {
-      const answer = await post(endpoint, "/chat/completions", JSON.stringify({
+      const answer = await request(endpoint, "/chat/completions", JSON.stringify({
         model: endpoint.model,
         ...(endpoint.reasoningEffort && { reasoning_effort: endpoint.reasoningEffort }),
         messages: [{ role: "system", content: system }, { role: "user", content: user }],
@@ -53,7 +53,8 @@ export function openAiCompatibleModel(endpoint: Endpoint & { reasoningEffort?: s
   };
 }
 
-export function openAiCompatibleTranscriber(endpoint: Endpoint): Transcriber {
+/** Without a language the server guesses it for each message, which goes wrong with short ones. */
+export function openAiCompatibleTranscriber(endpoint: Endpoint & { language?: string }): Transcriber {
   return {
     name: endpoint.model,
     async transcribe(audio, mimeType, hint) {
@@ -61,9 +62,14 @@ export function openAiCompatibleTranscriber(endpoint: Endpoint): Transcriber {
       const extension = /mp4|m4a/.test(mimeType) ? "mp4" : /ogg/.test(mimeType) ? "ogg" : /wav/.test(mimeType) ? "wav" : "webm";
       form.set("file", new Blob([audio], { type: mimeType }), `speech.${extension}`);
       form.set("model", endpoint.model);
+      if (endpoint.language) form.set("language", endpoint.language);
       if (hint) form.set("prompt", hint);
-      const { text } = await post(endpoint, "/audio/transcriptions", form);
+      const { text } = await request(endpoint, "/audio/transcriptions", form);
       return String(text ?? "").trim();
+    },
+    async check() {
+      const { data } = await request(endpoint, "/models", undefined, 5);
+      if (!Array.isArray(data) || !data.some((m) => m?.id === endpoint.model)) throw new ServiceError(`The speech server is running, but does not have ${endpoint.model}. It may still be downloading.`);
     },
   };
 }

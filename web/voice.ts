@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const BARS = 48;
 
+/** Browsers hide the microphone from pages that are neither on HTTPS nor on localhost. */
+export const canListen = () => !!navigator.mediaDevices;
+
 /** One voice message at a time, passed on with when the person began to speak. `levels` is how loud the microphone has been, newest last. */
 export function useVoice(onMessage: (audio: Blob, startedAt: number) => void, onError: (message: string) => void) {
   const [levels, setLevels] = useState<number[] | null>(null);
@@ -13,7 +16,7 @@ export function useVoice(onMessage: (audio: Blob, startedAt: number) => void, on
     if (stop.current) return;
     stop.current = () => {};
     try {
-      if (!navigator.mediaDevices) throw new Error("The browser only allows the microphone over HTTPS or on localhost.");
+      if (!canListen()) throw new Error("The browser only allows the microphone over HTTPS or on localhost.");
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
       const chunks: Blob[] = [];

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { keepEnds, restAfter, stampEnd } from "../src/core/sets.ts";
+import { addAgain, keepEnds, restAfter, stampEnd } from "../src/core/sets.ts";
 import type { Entry, PerformedSet, Session } from "../src/core/types.ts";
 
 const session = (...entries: Entry[]): Session => ({ id: "x", start: "2026-12-30", entries });
@@ -32,4 +32,15 @@ test("rest is as logged, or worked out when it can be", () => {
   const sets: PerformedSet[] = [{ end: at(10) }, { end: at(13), duration: 60 }, { end: at(15), rest: 30 }, { end: at(20), duration: 600 }, { end: at(21) }];
   expect(sets.map((_, i) => restAfter(sets, i))).toEqual([120, undefined, 30, undefined, undefined]);
   expect(restAfter([{ end: at(15) }, { end: at(16), duration: 90 }], 0)).toBeUndefined();
+});
+
+test("adding a set again notes when, unless several are added in a row", () => {
+  const first = [{ reps: 5, load: 80, rest: 90, end: at(10) }];
+  const second = addAgain(first, at(13));
+  expect(second).toEqual([first[0], { reps: 5, load: 80, end: at(13) }]);
+  const rushed = addAgain(second, "2026-12-30T17:13:04+01:00");
+  expect(rushed[2]).toEqual({ reps: 5, load: 80 });
+  // The next one is on time again.
+  expect(addAgain(rushed, at(16))[3]).toEqual({ reps: 5, load: 80, end: at(16) });
+  expect(addAgain([{ reps: 5 }], at(10))[1]).toEqual({ reps: 5, end: at(10) });
 });

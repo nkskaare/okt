@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addAgain, keepEnds, restAfter, stampEnd } from "../src/core/sets.ts";
+import { addAgain, asTag, keepEnds, restAfter, stampEnd } from "../src/core/sets.ts";
 import type { Entry, PerformedSet, Session } from "../src/core/types.ts";
 
 const session = (...entries: Entry[]): Session => ({ id: "x", start: "2026-12-30", entries });
@@ -43,4 +43,8 @@ test("adding a set again notes when, unless several are added in a row", () => {
   // The next one is on time again.
   expect(addAgain(rushed, at(16))[3]).toEqual({ reps: 5, load: 80, end: at(16) });
   expect(addAgain([{ reps: 5 }], at(10))[1]).toEqual({ reps: 5, end: at(10) });
+});
+
+test("a tag is always written the same way", () => {
+  expect(["Warm-up", "warm up", "WARMUP", "#Paused ", "slow  tempo"].map(asTag)).toEqual(["warmup", "warmup", "warmup", "paused", "slow tempo"]);
 });

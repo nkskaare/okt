@@ -6,6 +6,7 @@ import { lazy, StrictMode, Suspense, useCallback, useEffect, useMemo, useState }
 import { Settings as SettingsIcon } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Definitions } from "../src/core/definitions.ts";
+import { flatEntries } from "../src/core/sets.ts";
 import type { StoredSession } from "../src/core/types.ts";
 import { api, type Overview } from "./api.ts";
 import { useKept } from "./kept.ts";
@@ -40,6 +41,7 @@ function App() {
   const logs = page === "logs";
   const [overview, setOverview] = useState<Overview | null>(null);
   const [places, setPlaces] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>([]);
   const [logged, setLogged] = useState<string[]>([]);
   /** A new session that is over but not saved. */
   const [open, setOpen] = useKept<Open | null>("open", null);
@@ -64,6 +66,8 @@ function App() {
     const [o, sessions] = await Promise.all([api.overview(), api.sessions(200)]);
     setOverview(o);
     setLogged(sessions.flatMap((s) => s.session.sport ?? []));
+    const uses = Map.groupBy(sessions.flatMap((s) => flatEntries(s.session.entries).flatMap((e) => e.tags ?? [])), (t) => t);
+    setTags([...uses].sort((a, b) => b[1].length - a[1].length).map(([t]) => t));
     setPlaces([...new Set(sessions.flatMap((s) => s.session.place ?? []))]);
   }, []);
   useEffect(() => void run("Loading", reload), [run, reload]);
@@ -110,11 +114,11 @@ function App() {
         : page === "analytics" ? <Suspense><AnalyticsPage overview={overview} run={run} /></Suspense>
         : page === "session" ? <Suspense><SessionPage key={hash} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} /></Suspense>
         : logs ? (
-          editing ? <Review {...shared} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />
+          editing ? <Review {...shared} knownTags={tags} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />
             : <Logs {...shared} busy={!!busy} definitionsOf={definitionsOf}
               onEdit={edit} onReading={reload} />
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
-          : open ? <Review {...shared} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
+          : open ? <Review {...shared} knownTags={tags} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
             : <Start {...shared} recording={recording} setOpen={setOpen} logged={logged} />}
     </>
   );

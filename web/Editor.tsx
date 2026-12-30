@@ -1,8 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
-import { Angry, Check, Frown, Laugh, Meh, Pencil, Smile, Trash2 } from "lucide-react";
+import { Angry, Check, Frown, Laugh, Meh, Pencil, Plus, Smile, Trash2, X } from "lucide-react";
 import type { Alias, Dimensions, Effort, Entry, ExerciseEntry, Field, PerformedSet, Sensor, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
-import { repeatOf } from "../src/core/sets.ts";
+import { asTag, repeatOf } from "../src/core/sets.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
 import { IconButton } from "./IconButton.tsx";
@@ -88,6 +88,8 @@ export const Labelled = ({ label, children, wide }: { label: string; children: R
 interface Shared {
   definitions: Definitions;
   dimensions: Dimensions;
+  /** Tags used before, the most used first. */
+  knownTags: string[];
 }
 
 /** Changes one exercise, which may be inside a superset. Null removes it. */
@@ -99,15 +101,40 @@ function replaceIn(entries: Entry[], [index, ...rest]: number[], next: Entry | n
 }
 
 const DONE = "text-accent";
+
+const CHIP = "flex min-h-9 items-center gap-1 rounded-full px-3 py-0 text-sm";
+/** Any word can be a tag. Earlier ones are one tap away. */
+function Tags({ name, tags, known, onChange }: { name: string; tags: string[]; known: string[]; onChange(tags: string[]): void }) {
+  const [text, setText] = useState("");
+  const add = (what: string) => {
+    const tag = asTag(what);
+    setText("");
+    if (tag && !tags.includes(tag)) onChange([...tags, tag]);
+  };
+  return (
+    <div className="col-span-full" role="group" aria-label={`${name}, tags`}>
+      <span className="block text-xs text-muted">Tags</span>
+      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+        {tags.map((t) => <button key={t} type="button" className={cx(CHIP, "border-accent bg-accent text-on-accent")} aria-label={`Remove tag ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}>{t}<X size={14} aria-hidden="true" /></button>)}
+        {[...new Set([...known, "warmup"])].filter((t) => !tags.includes(t)).slice(0, 6).map((t) => (
+          <button key={t} type="button" className={cx(CHIP, "border-line bg-transparent text-muted")} aria-label={`Add tag ${t}`} onClick={() => add(t)}><Plus size={14} aria-hidden="true" />{t}</button>
+        ))}
+        {/* Leaving the field adds the tag too, so one that was typed is never lost. */}
+        <input className="min-h-9 w-32! py-0 text-sm" aria-label="New tag" placeholder="New tag" enterKeyHint="done" autoCapitalize="none" value={text}
+          onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value.slice(0, -1)) : setText(e.target.value))}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(text); } }} onBlur={() => add(text)} />
+      </div>
+    </div>
+  );
+}
 const HEAD = "text-left text-xs font-normal whitespace-nowrap text-muted";
 
-function ExerciseEditor({ entry, onChange, onDone, definitions, dimensions }: Shared & { entry: ExerciseEntry; onChange(entry: ExerciseEntry | null): void; onDone(): void }) {
+function ExerciseEditor({ entry, onChange, onDone, definitions, dimensions, knownTags }: Shared & { entry: ExerciseEntry; onChange(entry: ExerciseEntry | null): void; onDone(): void }) {
   const exercise = definitions.exercise(entry.exercise);
   const fields = Object.entries(exercise?.fields ?? {});
   const setSets = (sets: PerformedSet[]) => onChange(sets.length ? { ...entry, sets } : null);
   const name = title(entry.exercise);
   const timed = entry.sets.some((s) => "end" in s);
-  const warmup = entry.tags?.includes("warmup") ?? false;
   return (
     <section className="grid min-w-0 grid-cols-1 gap-2 border-y border-line py-3" aria-label={name}>
       <header className="flex items-start justify-between gap-4">
@@ -154,10 +181,7 @@ function ExerciseEditor({ entry, onChange, onDone, definitions, dimensions }: Sh
       </div>
       <button className={cx(quiet, "justify-self-start")} onClick={() => setSets([...entry.sets, repeatOf(entry.sets.at(-1)!)])}>+ Same set again</button>
       <div className={fieldGrid}>
-        <Labelled label="Warm-up"><input type="checkbox" checked={warmup} onChange={(e) => {
-          const tags = [...(entry.tags ?? []).filter((t) => t !== "warmup"), ...(e.target.checked ? ["warmup"] : [])];
-          onChange(withKey(entry, "tags", tags.length ? tags : undefined));
-        }} /></Labelled>
+        <Tags name={name} tags={entry.tags ?? []} known={knownTags} onChange={(tags) => onChange(withKey(entry, "tags", tags.length ? tags : undefined))} />
         <Labelled label="Notes" wide><input value={entry.notes ?? ""} onChange={(e) => onChange(withKey(entry, "notes", e.target.value))} /></Labelled>
       </div>
     </section>

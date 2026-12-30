@@ -17,7 +17,7 @@ import { fieldOf, showValue, title, unitName, words } from "./show.ts";
 import { IconButton } from "./IconButton.tsx";
 import { sportId, sportName, suggestSports } from "./sports.ts";
 import { canListen, useVoice } from "./voice.ts";
-import { cx, error, hint, notice, question, quiet } from "./ui.ts";
+import { cx, error, hint, notice, question, quiet, tag } from "./ui.ts";
 
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -211,7 +211,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
           const name = title(e.exercise);
           return (
             <div key={path.join()}><table className="w-full">
-              <thead><tr><th scope="col" className="py-1 pr-2.5 text-left align-bottom font-semibold">{name}{path.length > 1 && <small> superset</small>}</th>{shown.map((f) => <th scope="col" className="py-1 pr-2.5 text-right align-bottom text-xs font-normal text-muted" key={f}>{words(f)} <small>{unitName(fieldOf(definitions.exercise(e.exercise), f), dimensions)}</small></th>)}</tr></thead>
+              <thead><tr><th scope="col" className="py-1 pr-2.5 text-left align-bottom font-semibold">{name}{path.length > 1 && <small> superset</small>}{e.tags?.map((t) => <span key={t} className={cx(tag, "ml-2 font-normal")}>{t}</span>)}</th>{shown.map((f) => <th scope="col" className="py-1 pr-2.5 text-right align-bottom text-xs font-normal text-muted" key={f}>{words(f)} <small>{unitName(fieldOf(definitions.exercise(e.exercise), f), dimensions)}</small></th>)}</tr></thead>
               <tbody>{e.sets.map((s, i) => (
                 <tr key={i} className="border-t border-line">
                   <th scope="row" className="text-left font-normal text-muted">{i + 1}</th>

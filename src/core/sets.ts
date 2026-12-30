@@ -64,6 +64,12 @@ export function stampEnd(before: Session, after: Session, end: string): Session 
   return withSets(after, (set) => (set === added[0] ? { ...set, end } : set));
 }
 
+/** A tag as it is stored, so the same one is always written the same way. */
+export function asTag(text: string): string {
+  const tag = text.trim().replace(/^#/, "").replace(/\s+/g, " ").toLowerCase();
+  return /^warm[ _-]?up$/.test(tag) ? "warmup" : tag;
+}
+
 /** When the last of these sets was finished, in milliseconds. Null if none of them says. */
 export function lastEnd(sets: PerformedSet[]): number | null {
   const ends = sets.flatMap((s) => (typeof s.end === "string" ? Date.parse(s.end) : []));

@@ -28,7 +28,8 @@ export async function addFile(open: Open | null, file: File): Promise<Open> {
 }
 
 /** Check and correct everything before it is saved. */
-export function Review({ open, setOpen, overview, definitions, busy, run, onSaved }: {
+export function Review({ open, setOpen, overview, definitions, busy, run, onSaved, knownTags }: {
+  knownTags: string[];
   open: Open; setOpen(open: Open | null): void; overview: Overview; definitions: Definitions; busy: string; run: Run; onSaved(): Promise<void>;
 }) {
   const [text, setText] = useState("");
@@ -57,7 +58,7 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
       {asking && <div className="grid gap-3 bg-panel p-4">{open.questions.map((q) => <p className={question} key={q}>{q}</p>)}{box}</div>}
       {open.problems.length > 0 && <ul className={cx(error, "list-disc pl-5")}>{open.problems.map((p, i) => <li key={i}>{p.where ? `${p.where}: ` : ""}{p.message}</li>)}</ul>}
       {open.unsaid.length > 0 && <div className={notice}>These numbers are not in your words. Check them:<ul className="list-disc pl-5">{open.unsaid.map((u) => <li key={u}>{u}</li>)}</ul></div>}
-      <SessionEditor key={open.said.length} session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions}
+      <SessionEditor key={open.said.length} session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions} knownTags={knownTags}
         onChange={(session) => setOpen({ ...open, session, problems: [] })} onAliases={(aliases) => setOpen({ ...open, aliases })}
         bodyMass={open.bodyMass} lastBodyMass={lastBodyMass} onBodyMass={(bodyMass) => setOpen({ ...open, bodyMass })} />
       {!asking && box}

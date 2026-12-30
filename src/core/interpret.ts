@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Alias, Dimensions, Entry, ExerciseEntry, Field, PerformedSet, Problem, Sensor, Session } from "./types.ts";
 import type { Definitions } from "./definitions.ts";
-import { flatEntries, isBlank, keepEnds, repeatOf, withoutEnds } from "./sets.ts";
+import { asTag, flatEntries, isBlank, keepEnds, repeatOf, withoutEnds } from "./sets.ts";
 import { dimensionOf, parseAmount, parseEffort } from "./units.ts";
 import { startOf } from "./time.ts";
 import { toYaml } from "./yaml.ts";
@@ -111,7 +111,7 @@ Rules:
 - Assistance on a body-weight exercise is a negative added_load.
 - "heard" is the person's own words for that entry, copied exactly.
 - "superset" is a short label shared by neighbouring entries done as a superset or circuit, otherwise "".
-- "tags" holds "warmup" for warm-ups, otherwise it is empty.
+- "tags" holds "warmup" for warm-ups, and any other tag only when they ask for one, such as "tag it as paused". Keep the tags that are in the current session.
 - "effort" is how hard the whole session felt, only if they said so: 1 active rest, 2 easy, 3 medium, 4 hard, 5 max. Give the number or the name. If they rated it out of 10, or as RPE, write it as said, such as "7/10". If they are between two, ask which. How hard one exercise felt goes in its "notes".
 - "body_mass" is what the person weighs, if they said it. What they lifted is never that.
 - An average or maximum from a watch, such as pulse, goes in "sensors" with the dimension's name.
@@ -212,7 +212,7 @@ export function toDraft(answer: Answer, context: Context): Draft {
     const entry: ExerciseEntry = clean({
       exercise: e.exercise.trim(),
       heard,
-      tags: e.tags.length ? [...new Set(e.tags)] : undefined,
+      tags: tagsOf(e.tags),
       notes: e.notes,
       sets: e.sets.length ? e.sets.map((s, j) => readSet(`${where}.sets.${j}`, e.exercise.trim(), s.values)) : [{}],
     });
@@ -315,4 +315,9 @@ function findUnsaid(session: Session, answer: Answer, words: string, earlier: st
 /** Levels such as "6A" are checked against their scale instead. */
 function isLevel(session: Session, exercise: string, value: { field: string; value: string }): boolean {
   return flatEntries(session.entries).some((e) => e.exercise === exercise && e.sets.some((s) => typeof s[value.field] === "string"));
+}
+
+function tagsOf(said: string[]): string[] | undefined {
+  const tags = [...new Set(said.map(asTag).filter(Boolean))];
+  return tags.length ? tags : undefined;
 }

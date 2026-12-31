@@ -28,6 +28,9 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** Below 1.0 the spec may change a version in place, and the diary follows it. */
+export const isPrerelease = ({ content }: FrozenPack) => compareVersions(content.version, "1.0") < 0;
+
 /** Names of the other packs whose exercises or scales a pack builds on. */
 function neededBy({ pack, exercises = {}, scales = {} }: Pack): string[] {
   const ids = [

@@ -206,9 +206,14 @@ db.sessions.aggregate([
 
 This leaves out supersets, whose entries are one level down in `group`.
 
-### Pinned packs never change
+### Pinned packs
 
-A log is identified by its pack versions. When any pack gets a new version, the next session starts a new log, and earlier sessions keep being read with the versions they were logged with. The first time a version is pinned, a copy is stored with the diary. If the spec's file for that version is changed later, the diary keeps using its copy and says so.
+A log is identified by its pack versions. When any pack gets a new version, the next session starts a new log, and earlier sessions keep being read with the versions they were logged with. The first time a version is pinned, a copy is stored with the diary.
+
+- **Your own packs, and versions from 1.0:** the diary keeps using its copy. If the spec's file is changed later, the app says so.
+- **The spec's versions below 1.0:** the spec is a prerelease and changes them in place, so the diary follows. New exercises are there at once. Fields that got a new name are shown with it, and stored with it when you next save the session.
+
+If a session has something the spec no longer accepts, the server's log says what when it starts.
 
 ## Develop
 
@@ -264,6 +269,8 @@ The spec is an npm dependency, pinned to a commit in `package.json`. To move to 
 ```bash
 npm install github:nkskaare/open-exercise-specification#COMMIT
 ```
+
+If it renames a field, add the old name to `src/core/renamed.ts`. Shares of body weight are in `src/core/load.ts`.
 
 ## Licence
 

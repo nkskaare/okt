@@ -3,11 +3,12 @@ import type { DiaryStore, LanguageModel, RecordingReader, Specification, Transcr
 import type { Alias, FrozenPack, Log, Measurement, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
 import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { Definitions } from "./definitions.ts";
-import { latestPins, logIdOf, readPack } from "./packs.ts";
+import { isPrerelease, latestPins, logIdOf, readPack } from "./packs.ts";
 import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
 import type { Slice, View } from "./views.ts";
 import { exportDiary } from "./export.ts";
 import { dateIn } from "./time.ts";
+import { withNewNames } from "./renamed.ts";
 import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
 import { parseAmount } from "./units.ts";
 import { toYaml } from "./yaml.ts";
@@ -49,15 +50,36 @@ export class Diary {
   private now = () => this.outside.now?.() ?? new Date();
 
   /**
-   * Every pack version there is. Once a log has pinned a version, the copy frozen
-   * with it wins over the spec's file, so changing that file cannot change history.
+   * Every pack version there is. The spec's prerelease versions are used as they are
+   * now. For any other that a log has pinned, the copy frozen with it wins over the
+   * spec's file, so changing that file cannot change history.
    */
   private async allPacks() {
     const frozen = await this.outside.store.packs();
     const byId = new Map(this.shipped.map((p) => [p.id, p]));
-    const changed = frozen.filter((p) => byId.has(p.id) && byId.get(p.id)!.hash !== p.hash).map((p) => p.id);
-    for (const p of frozen) byId.set(p.id, p);
+    const kept = frozen.filter((p) => !this.followsSpec(p));
+    const changed = kept.filter((p) => byId.has(p.id) && byId.get(p.id)!.hash !== p.hash).map((p) => p.id);
+    for (const p of kept) byId.set(p.id, p);
     return { packs: [...byId.values()], changed };
+  }
+
+  private followsSpec = (pack: FrozenPack) => isPrerelease(pack) && this.shipped.some((p) => p.id === pack.id);
+
+  /** Stored sessions, in the words the packs use now. */
+  private async inNewNames(sessions: StoredSession[]): Promise<StoredSession[]> {
+    const [{ packs }, logs] = await Promise.all([this.allPacks(), this.outside.store.logs()]);
+    const byLog = new Map(logs.map((l) => [l.id, definitionsFor(l.packs, packs)]));
+    return sessions.map((s) => ({ ...s, session: withNewNames(s.session, byLog.get(s.logId)!) }));
+  }
+
+  /** What in the diary the spec no longer accepts, after it changed. */
+  async misfits(): Promise<string[]> {
+    const { packs } = await this.allPacks();
+    const sessions = await this.sessions();
+    return (await this.outside.store.logs()).flatMap((log) => {
+      const own = sessions.filter((s) => s.logId === log.id).map((s) => s.session);
+      return this.validate(log.packs, packs, { sessions: own }).map((p) => `${p.where.replace(/^sessions\.(\d+)/, (_, i) => own[Number(i)]!.id)}: ${p.message}`);
+    });
   }
 
   private async pinsOf(logId: string | undefined, packs: FrozenPack[]): Promise<string[]> {
@@ -168,20 +190,21 @@ export class Diary {
     return this.outside.transcriber.transcribe(audio, mimeType, [...names, "RPE"].join(", "));
   }
 
-  sessions = (limit?: number) => this.outside.store.sessions(limit);
+  sessions = async (limit?: number) => this.inNewNames(await this.outside.store.sessions(limit));
 
   /** Sums and trends up to and including today in the given time zone. */
   async analytics(slice: Slice, timeZone: string): Promise<Analytics> {
     const { store, spec } = this.outside;
-    const [{ packs }, logs, sessions, measurements] = await Promise.all([this.allPacks(), store.logs(), store.sessions(), store.measurements()]);
+    const [{ packs }, logs, sessions, measurements] = await Promise.all([this.allPacks(), store.logs(), this.sessions(), store.measurements()]);
     const byLog = new Map(logs.map((l) => [l.id, definitionsFor(l.packs, packs)]));
     return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, loadOf: spec.loadOf, dimensions: spec.dimensions, slice, today: dateIn(this.now(), timeZone) });
   }
 
-  /** One session, as it is stored and with what its watch files recorded. */
+  /** One session, with what its watch files recorded. */
   async session(id: string): Promise<{ stored: StoredSession; yaml: string; curves: Curve[] }> {
-    const stored = await this.outside.store.session(id);
-    if (!stored) throw new NotFound("This session no longer exists.");
+    const found = await this.outside.store.session(id);
+    if (!found) throw new NotFound("This session no longer exists.");
+    const stored = (await this.inNewNames([found]))[0]!;
     const files = new Set((stored.session.sensors ?? []).flatMap((s) => s.file ?? []));
     const recordings = await Promise.all([...files].map((f) => this.outside.store.recording(recordingIdOf(f))));
     return { stored, yaml: toYaml(stored.session), curves: recordings.filter((r) => r !== null).map((r) => curveOf(r)) };
@@ -218,7 +241,7 @@ export class Diary {
     for (const pin of pins) {
       const pack = packs.find((p) => p.id === pin)!;
       const kept = await this.outside.store.addPack(pack);
-      if (kept.hash !== pack.hash) throw new Conflict(`${pin} was just published with other contents. Try again.`);
+      if (kept.hash !== pack.hash && !this.followsSpec(pack)) throw new Conflict(`${pin} was just published with other contents. Try again.`);
     }
     await this.outside.store.addLog(log);
     return log;
@@ -346,7 +369,7 @@ export class Diary {
   /** One file that another AI can read without any other context. */
   async export(): Promise<string> {
     const { packs } = await this.allPacks();
-    const sessions = await this.outside.store.sessions();
+    const sessions = await this.sessions();
     const recordings: Recording[] = [];
     for (const id of new Set(sessions.flatMap((s) => s.session.sensors ?? []).flatMap((s) => (s.file ? [recordingIdOf(s.file)] : [])))) {
       const recording = await this.outside.store.recording(id);

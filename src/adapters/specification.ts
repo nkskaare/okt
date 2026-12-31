@@ -5,7 +5,7 @@ import { toYaml } from "../core/yaml.ts";
 
 /**
  * Packs could once state a share of body weight, which the validator now rejects.
- * Diaries have pinned such copies for good, and could not save anything without this.
+ * One of the user's own may still do so, and nothing could be saved without this.
  */
 function withoutShares(yaml: string): string {
   if (!yaml.includes("bodyweight")) return yaml;

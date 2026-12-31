@@ -39,7 +39,7 @@ function exerciseIn({ sport, style, distance, moving, ascent }: Recording, defin
   const [name, { fields }] = found[0]!;
   // Whole metres and seconds. The file keeps the rest.
   const set: PerformedSet = {};
-  // Earlier copies of the packs call the ascent elevation_gain.
+  // The user's own packs may use the earlier name of the ascent.
   for (const [field, value] of Object.entries({ distance, duration: moving, ascent, elevation_gain: ascent })) {
     if (value !== undefined && field in fields) set[field] = Math.round(value);
   }

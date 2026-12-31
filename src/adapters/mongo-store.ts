@@ -1,7 +1,7 @@
 import { Binary, MongoClient, MongoServerError, ObjectId, type Collection } from "mongodb";
 import type { DiaryStore } from "../core/ports.ts";
 import { recordingFile } from "../core/recordings.ts";
-import type { Alias, FrozenPack, Log, Recording, Session, StoredMeasurement, StoredSession } from "../core/types.ts";
+import type { Alias, FrozenPack, Log, Plan, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "../core/types.ts";
 import type { View } from "../core/views.ts";
 
 type WithoutId<T> = Omit<T, "id">;
@@ -26,6 +26,7 @@ interface HeightDoc {
   _id: "height";
   metres: number;
 }
+type PlanDoc = StoredPlan & { _id: string };
 interface ViewsDoc {
   _id: "views";
   views: View[];
@@ -52,6 +53,7 @@ export class MongoStore implements DiaryStore {
   /** The files as they came. Apart from the samples, since a document holds at most 16 MB. */
   private readonly fileDocs: Collection<FileDoc>;
   private readonly measurementDocs: Collection<MeasurementDoc>;
+  private readonly planDocs: Collection<PlanDoc>;
   private readonly settingDocs: Collection<PacksOffDoc | HeightDoc | ViewsDoc>;
 
   private constructor(client: MongoClient) {
@@ -64,6 +66,7 @@ export class MongoStore implements DiaryStore {
     this.recordingDocs = db.collection("recordings");
     this.fileDocs = db.collection("files");
     this.measurementDocs = db.collection("measurements");
+    this.planDocs = db.collection("plans");
     this.settingDocs = db.collection("settings");
   }
 
@@ -144,6 +147,27 @@ export class MongoStore implements DiaryStore {
   }
   async deleteSession(id: string, revision: number) {
     return ObjectId.isValid(id) && (await this.sessionDocs.deleteOne({ _id: new ObjectId(id), revision })).deletedCount === 1;
+  }
+
+  async plans() {
+    return (await this.planDocs.find().sort({ _id: 1 }).toArray()).map(({ _id, ...stored }) => stored);
+  }
+  async addPlan(plan: Plan) {
+    const stored = { revision: 1, plan };
+    try {
+      await this.planDocs.insertOne({ _id: plan.plan, ...stored });
+      return stored;
+    } catch (e) {
+      ignoreDuplicate(e);
+      return null;
+    }
+  }
+  async replacePlan(revision: number, plan: Plan) {
+    const stored = { revision: revision + 1, plan };
+    return (await this.planDocs.replaceOne({ _id: plan.plan, revision }, stored)).matchedCount ? stored : null;
+  }
+  async deletePlan(id: string, revision: number) {
+    return (await this.planDocs.deleteOne({ _id: id, revision })).deletedCount > 0;
   }
 
   async aliases() {

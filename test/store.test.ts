@@ -91,6 +91,20 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.session("nonsense")).toBeNull();
   });
 
+  test("plans", async () => {
+    const store = await open();
+    const plan = { plan: "winter", version: "0.1" as const, packs: ["core@0.1"], sessions: [{ id: "a", days: [1, 3] }] };
+    expect(await store.addPlan(plan)).toEqual({ revision: 1, plan });
+    expect(await store.addPlan({ ...plan, start: "2026-12-28" })).toBeNull();
+    expect(await store.replacePlan(1, { ...plan, start: "2026-12-28" })).toMatchObject({ revision: 2 });
+    expect(await store.replacePlan(1, plan)).toBeNull();
+    await store.addPlan({ ...plan, plan: "autumn" });
+    expect(await store.plans()).toEqual([{ revision: 1, plan: { ...plan, plan: "autumn" } }, { revision: 2, plan: { ...plan, start: "2026-12-28" } }]);
+    expect(await store.deletePlan("winter", 1)).toBe(false);
+    expect(await store.deletePlan("winter", 2)).toBe(true);
+    expect(await store.plans()).toHaveLength(1);
+  });
+
   test("aliases that sound the same are one", async () => {
     const store = await open();
     await store.putAlias({ name: "quad machine", exercise: "core/leg_press" });

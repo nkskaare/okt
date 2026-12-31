@@ -22,7 +22,7 @@ The person wants insight into their training and tips for progressing.
 - **Entries** hold one exercise and its sets, one item per set. A \`group\` is a superset or circuit. The tag \`warmup\` marks a warm-up.
 - **\`effort\`** is how hard the whole session felt, from 1 to 5. It is a feeling, so keep it apart from heart rate.
 - **\`rest\`** is the pause after a set, in seconds. **\`end\`** is when a set was finished, and is only there for sets logged as they were done. Where \`rest\` is missing, it is the next set's \`end\` minus its \`duration\`, minus this set's \`end\`.
-- **\`planned\`** names the planned session it was. The plan is not in this file.
+- **\`planned\`** names the planned session it was, as plan/session. The plan is not in this file.
 - **\`heard\`** is what the entry was made from.
 - **\`side: both\`** means the numbers apply to each side.
 - **\`sensors\`** hold what a watch measured over the session.

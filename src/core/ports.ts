@@ -1,4 +1,4 @@
-import type { Alias, Dimensions, Exercise, FrozenPack, Log, PerformedSet, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
+import type { Alias, Dimensions, Exercise, FrozenPack, Log, PerformedSet, Plan, Problem, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "./types.ts";
 import type { View } from "./views.ts";
 
 // Everything the core needs from outside. Each port has its adapters in
@@ -29,6 +29,13 @@ export interface DiaryStore {
   /** Null if the stored revision is no longer the given one. */
   replaceSession(id: string, revision: number, session: Session): Promise<StoredSession | null>;
   deleteSession(id: string, revision: number): Promise<boolean>;
+  /** By ID. */
+  plans(): Promise<StoredPlan[]>;
+  /** Null if the ID is taken. */
+  addPlan(plan: Plan): Promise<StoredPlan | null>;
+  /** Null if the stored revision is no longer the given one. */
+  replacePlan(revision: number, plan: Plan): Promise<StoredPlan | null>;
+  deletePlan(id: string, revision: number): Promise<boolean>;
   aliases(): Promise<Alias[]>;
   putAlias(alias: Alias): Promise<void>;
   deleteAlias(name: string): Promise<void>;

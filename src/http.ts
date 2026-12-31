@@ -5,7 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { Conflict, Invalid, NotAvailable, NotFound, type Diary } from "./core/diary.ts";
 import { ServiceError, UnreadableFile } from "./core/ports.ts";
-import type { Session } from "./core/types.ts";
+import type { Plan, Session } from "./core/types.ts";
 import { Bucket, Period, Range, Views } from "./core/views.ts";
 
 // Only the outline. The spec's validator checks what is inside a session.
@@ -26,6 +26,8 @@ const Interpret = z.object({
   current: session.optional(),
   logId: z.string().optional(),
 });
+
+const plan = z.looseObject({ plan: z.string(), packs: z.array(z.string()), sessions: z.array(z.looseObject({ id: z.string() })) }).transform((p) => p as unknown as Plan);
 
 const Readings = z.object({
   measurements: z.array(z.strictObject({ at: z.string(), dimension: z.string(), value: z.number(), unit: z.string().optional(), source: z.string().optional() })).min(1).max(1000),
@@ -78,6 +80,20 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   app.post("/api/recordings/:id/draft", async (c) => {
     const { timeZone, current, logId } = Interpret.omit({ said: true }).parse(await c.req.json());
     return c.json(await diary.draftFromRecording(c.req.param("id"), timeZone, current, logId));
+  });
+  app.post("/api/plans/interpret", async (c) => {
+    const { said, timeZone, current, saved } = Interpret.pick({ said: true, timeZone: true }).extend({ current: plan.optional(), saved: z.boolean().default(false) }).parse(await c.req.json());
+    return c.json(await diary.interpretPlan(said, timeZone, current, saved));
+  });
+  app.post("/api/plans/read", async (c) => c.json(await diary.readPlan(z.object({ yaml: z.string().max(1_000_000) }).parse(await c.req.json()).yaml)));
+  app.post("/api/plans", async (c) => c.json(await diary.addPlan(z.object({ plan }).parse(await c.req.json()).plan), 201));
+  app.put("/api/plans/:id", async (c) => {
+    const body = z.object({ plan, revision }).parse(await c.req.json());
+    return c.json(await diary.replacePlan(c.req.param("id"), body.revision, body.plan));
+  });
+  app.delete("/api/plans/:id", async (c) => {
+    await diary.deletePlan(c.req.param("id"), revision.parse(c.req.query("revision")));
+    return c.body(null, 204);
   });
   app.get("/api/measurements", async (c) => c.json(await diary.measurements(limit(100).parse(c.req.query("limit")))));
   app.post("/api/measurements", async (c) => c.json(await diary.addMeasurements(Readings.parse(await c.req.json()).measurements), 201));

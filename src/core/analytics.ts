@@ -3,6 +3,7 @@ import { shareOf } from "./load.ts";
 import type { Specification } from "./ports.ts";
 import { flatEntries } from "./sets.ts";
 import type { Dimensions, ExerciseEntry, PerformedSet, Recording, StoredMeasurement, StoredSession } from "./types.ts";
+import { addDays, daysBetween, mondayOf } from "./time.ts";
 import { dimensionOf } from "./units.ts";
 import type { Slice } from "./views.ts";
 
@@ -59,9 +60,6 @@ export interface Analytics {
 }
 
 const DAY = 86_400_000;
-const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
-const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
 const WEEKS = { "4w": 4, "13w": 13, "1y": 52 };
 
 const none = (): Sums => ({ sessions: 0, time: 0, distance: 0, load: 0 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Alias, Session } from "../src/core/types.ts";
+import type { Alias, PlanSession, Session } from "../src/core/types.ts";
 import { stampEnd } from "../src/core/sets.ts";
 import { instantIn } from "../src/core/time.ts";
 import { measure, metresBetween, type Point } from "../src/core/track.ts";
@@ -32,6 +32,8 @@ export interface Live {
   paused: number;
   location: Location;
   session: Session;
+  /** What the plan said when it was started. */
+  planned?: PlanSession;
   bodyMass?: number;
   aliases: Alias[];
   questions: string[];
@@ -131,12 +133,13 @@ export function useLive() {
     /** Look for the server now. */
     look: () => void reachable().then((yes) => setOffline(!yes)),
     lost: () => setOffline(true),
-    start: (sport: string, location: Location) => {
+    start: (sport: string, location: Location, from?: { plan: string; session: PlanSession }) => {
       const now = Date.now();
       track.clear();
       update({
         startedAt: now, pausedAt: null, paused: 0, location, aliases: [], questions: [], unsaid: [], messages: [], before: null,
-        session: { id: "draft", start: instantIn(new Date(now), timeZone), ...(sport && { sport }) },
+        session: { id: "draft", start: instantIn(new Date(now), timeZone), ...(from && { planned: `${from.plan}/${from.session.id}` }), ...(sport && { sport }), ...(from?.session.place && { place: from.session.place }) },
+        ...(from && { planned: from.session }),
       });
     },
     pause: () => change((now) => (now.pausedAt ? {} : { pausedAt: Date.now() })),

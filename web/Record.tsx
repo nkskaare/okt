@@ -3,6 +3,7 @@ import { ArrowUp, Check, Keyboard, MapPin, MapPinOff, MessageSquareText, Mic, Mi
 import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import { addAgain, isBlank, lastEnd, sinceLast } from "../src/core/sets.ts";
+import { addPlanned } from "../src/core/planned.ts";
 import { instantIn } from "../src/core/time.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { toGpx } from "../src/core/track.ts";
@@ -12,6 +13,8 @@ import { activeMs, type LiveSession, type Location } from "./live.ts";
 import type { Run } from "./Logs.tsx";
 import { useKept } from "./kept.ts";
 import { Meter, MessageBox } from "./MessageBox.tsx";
+import type { Planned } from "./planning.ts";
+import { PlanNow, Today } from "./Today.tsx";
 import { addFile, FileButton, interpret, type Open } from "./Review.tsx";
 import { fieldOf, showValue, title, unitName, words } from "./show.ts";
 import { IconButton } from "./IconButton.tsx";
@@ -48,8 +51,8 @@ const LOCATIONS: [Location, string, LucideIcon, string][] = [
 const WAY = "grid max-w-36 flex-1 justify-items-center gap-1 border-transparent bg-transparent text-sm aria-expanded:bg-panel";
 
 /** Start a session, or log one that is over. */
-export function Start({ recording, overview, busy, run, setOpen, logged }: {
-  recording: LiveSession; overview: Overview; busy: string; run: Run; setOpen(open: Open): void; logged: string[];
+export function Start({ recording, overview, busy, run, setOpen, logged, planned, onPlanned }: {
+  recording: LiveSession; overview: Overview; busy: string; run: Run; setOpen(open: Open): void; logged: string[]; planned: Planned[]; onPlanned(item: Planned): void;
 }) {
   const [sport, setSport] = useKept("sport", "");
   const [locations, setLocations] = useKept<Record<string, Location>>("locations", {});
@@ -63,7 +66,8 @@ export function Start({ recording, overview, busy, run, setOpen, logged }: {
     recording.start(id, location);
   };
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-2.75rem-1px)] max-w-184 flex-col items-center gap-6 px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <main className="mx-auto flex min-h-[calc(100dvh-2.75rem-1px)] max-w-184 flex-col items-center gap-6 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <Today items={planned} dimensions={overview.dimensions} onStart={onPlanned} />
       <form className="w-full" onSubmit={(e) => { e.preventDefault(); if (meant) setSport(sportName(meant)); else (document.activeElement as HTMLElement | null)?.blur(); }}>
         <input className="min-h-14 rounded-none border-0 border-b bg-transparent px-0 pt-0 pb-1 text-center text-[1.75rem] font-medium focus-visible:border-b-2 focus-visible:border-accent focus-visible:outline-none" aria-label="Sport" placeholder="What are we training?" autoComplete="off" autoCapitalize="sentences" spellCheck enterKeyHint="done"
           value={sport} onFocus={(e) => e.target.select()} onChange={(e) => setSport(e.target.value)} />
@@ -225,6 +229,13 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
         {live.location === "route" && !track.last && !track.error && <p className={hint}>Waiting for the GPS.</p>}
         {track.error && <p className={error} role="alert">{track.error}</p>}
 
+        {live.planned && <PlanNow planned={live.planned} session={session} definitions={definitions} dimensions={dimensions} onDone={(index) => {
+          const added = addPlanned(session, live.planned!, index, instantIn(new Date(), timeZone));
+          edit(added.session);
+          // The plan gives a range, so ask what it was.
+          setSelected(added.open[0] ? { path: added.path, set: added.set, field: added.open[0], original: undefined } : null);
+        }} />}
+
         {all.map(({ entry: e, path }) => {
           const fields = definitions.exercise(e.exercise)?.fields ?? {};
           const used = Object.keys(fields).filter((f) => e.sets.some((s) => f in s));
@@ -259,7 +270,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
             </div>
           );
         })}
-        {!all.length && <p className="py-8 text-muted">{live.location === "route" ? "Say anything worth noting, such as intervals or how it feels." : "Say each set when it is done, or everything at once."}</p>}
+        {!all.length && !live.planned?.entries && <p className="py-8 text-muted">{live.location === "route" ? "Say anything worth noting, such as intervals or how it feels." : "Say each set when it is done, or everything at once."}</p>}
         <AddExercise className="border-transparent bg-transparent pl-0" definitions={definitions} onAdd={(exercise) => setEntries([...(session.entries ?? []), { exercise, sets: [{}] }])} />
         <div ref={bottom} />
       </div>

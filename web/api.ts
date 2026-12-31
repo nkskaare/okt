@@ -1,7 +1,8 @@
-import type { Alias, Dimensions, Log, Measurement, Pack, Session, StoredMeasurement, StoredSession } from "../src/core/types.ts";
+import type { Alias, Dimensions, Log, Measurement, Pack, Plan, Session, StoredMeasurement, StoredPlan, StoredSession } from "../src/core/types.ts";
 import type { Analytics, Curve } from "../src/core/analytics.ts";
 import type { Slice, View } from "../src/core/views.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
+import type { PlanDraft } from "../src/core/draft-plan.ts";
 
 export interface Overview {
   packs: Pack[];
@@ -17,6 +18,7 @@ export interface Overview {
   /** The latest body weight. */
   bodyMass: Measurement | null;
   logs: Log[];
+  plans: StoredPlan[];
   aliases: Alias[];
   dimensions: Dimensions;
   model: string | null;
@@ -91,6 +93,12 @@ export const api = {
   add: (session: Session, aliases: Alias[], bodyMass?: number) => call<StoredSession>("POST", "/sessions", { session, aliases, bodyMass }),
   replace: (id: string, revision: number, session: Session, aliases: Alias[], bodyMass?: number) => call<StoredSession>("PUT", `/sessions/${id}`, { session, revision, aliases, bodyMass }),
   remove: (id: string, revision: number) => call<void>("DELETE", `/sessions/${id}?revision=${revision}`),
+  /** Words to a new plan, or to changes in one that is saved. Stores nothing. */
+  interpretPlan: (said: Line[], current?: Plan, saved = false) => call<PlanDraft>("POST", "/plans/interpret", { said, timeZone, current, saved }),
+  readPlan: (yaml: string) => call<Plan>("POST", "/plans/read", { yaml }),
+  addPlan: (plan: Plan) => call<StoredPlan>("POST", "/plans", { plan }),
+  replacePlan: (revision: number, plan: Plan) => call<StoredPlan>("PUT", `/plans/${plan.plan}`, { plan, revision }),
+  deletePlan: (id: string, revision: number) => call<void>("DELETE", `/plans/${id}?revision=${revision}`),
   addPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),
   usePack: (name: string, on: boolean) => call<void>("PUT", `/packs/${encodeURIComponent(name)}`, { on }),
   setHeight: (height: number | null) => call<void>("PUT", "/height", { height }),

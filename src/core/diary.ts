@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
+import type { z } from "zod";
 import type { DiaryStore, LanguageModel, RecordingReader, Specification, Transcriber } from "./ports.ts";
-import type { Alias, FrozenPack, Log, Measurement, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
+import type { Alias, FrozenPack, Log, Measurement, Plan, Problem, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "./types.ts";
 import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
+import { ChangeAnswer, PlanAnswer, planSchema, planSystemPrompt, planUserPrompt, toPlanDraft, type PlanContext, type PlanDraft } from "./draft-plan.ts";
+import { inOrder, plannedSession, type Logged } from "./plans.ts";
 import { Definitions } from "./definitions.ts";
 import { isPrerelease, latestPins, logIdOf, readPack } from "./packs.ts";
 import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
@@ -11,7 +14,7 @@ import { dateIn } from "./time.ts";
 import { withNewNames } from "./renamed.ts";
 import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
 import { parseAmount } from "./units.ts";
-import { toYaml } from "./yaml.ts";
+import { fromYaml, toYaml } from "./yaml.ts";
 
 export const SPEC_VERSION = "0.1";
 
@@ -76,10 +79,11 @@ export class Diary {
   async misfits(): Promise<string[]> {
     const { packs } = await this.allPacks();
     const sessions = await this.sessions();
-    return (await this.outside.store.logs()).flatMap((log) => {
+    const plans = (await this.plans()).flatMap(({ plan }) => this.checkPlan(plan, packs).map((p) => `plan ${plan.plan}, ${p.where}: ${p.message}`));
+    return [...plans, ...(await this.outside.store.logs()).flatMap((log) => {
       const own = sessions.filter((s) => s.logId === log.id).map((s) => s.session);
       return this.validate(log.packs, packs, { sessions: own }).map((p) => `${p.where.replace(/^sessions\.(\d+)/, (_, i) => own[Number(i)]!.id)}: ${p.message}`);
-    });
+    })];
   }
 
   private async pinsOf(logId: string | undefined, packs: FrozenPack[]): Promise<string[]> {
@@ -126,6 +130,7 @@ export class Diary {
       height: await this.outside.store.height(),
       bodyMass: await this.latestBodyMass(),
       logs: await this.outside.store.logs(),
+      plans: await this.plans(),
       aliases: await this.outside.store.aliases(),
       dimensions: this.outside.spec.dimensions,
       model: this.outside.model?.name ?? null,
@@ -157,23 +162,104 @@ export class Diary {
     const pins = await this.pinsOf(logId, packs);
     const definitions = definitionsFor(pins, packs);
     const aliases = (await store.aliases()).filter((a) => definitions.exercise(a.exercise));
-    const context: Context = { said, current, definitions, aliases, timeZone, dimensions: spec.dimensions, today: dateIn(this.now(), timeZone) };
+    const planned = current?.planned ? plannedSession((await this.plans()).map((p) => p.plan), current.planned) : undefined;
+    const context: Context = { said, current, planned, definitions, aliases, timeZone, dimensions: spec.dimensions, today: dateIn(this.now(), timeZone) };
 
-    const ask = async (previous?: { answer: unknown; problems: Problem[] }) => {
-      const answer = await model.complete({ system: systemPrompt(context), user: userPrompt(context, previous), schema: answerSchema() });
-      const parsed = Answer.safeParse(answer);
+    return this.askTwice(Answer, (previous) => model.complete({ system: systemPrompt(context), user: userPrompt(context, previous), schema: answerSchema() }), (answer) => {
+      const draft = toDraft(answer, context);
+      draft.problems.push(...this.check(draft.session, pins, packs, draft.aliases));
+      return draft;
+    });
+  }
+
+  /** Ask the AI, and once more with what was wrong with its answer. */
+  private async askTwice<A, D extends { problems: Problem[] }>(
+    shape: { safeParse(answer: unknown): z.ZodSafeParseResult<A> }, ask: (previous?: { answer: unknown; problems: Problem[] }) => Promise<unknown>, read: (answer: A) => D,
+  ): Promise<D> {
+    const attempt = async (previous?: { answer: unknown; problems: Problem[] }) => {
+      const answer = await ask(previous);
+      const parsed = shape.safeParse(answer);
       if (!parsed.success) {
         return { answer, draft: null, problems: parsed.error.issues.map((i) => ({ code: "draft", where: i.path.join("."), message: i.message })) };
       }
-      const draft = toDraft(parsed.data, context);
-      draft.problems.push(...this.check(draft.session, pins, packs, draft.aliases));
+      const draft = read(parsed.data);
       return { answer, draft, problems: draft.problems };
     };
-
-    let result = await ask();
-    if (result.problems.length) result = await ask(result);
+    let result = await attempt();
+    if (result.problems.length) result = await attempt(result);
     if (!result.draft) throw new Invalid(result.problems);
     return result.draft;
+  }
+
+  /** Plans, in the words the packs use now. */
+  private async plans(): Promise<StoredPlan[]> {
+    const { packs } = await this.allPacks();
+    return (await this.outside.store.plans()).map(({ revision, plan }) => {
+      const definitions = definitionsFor(plan.packs.filter((pin) => packs.some((p) => p.id === pin)), packs);
+      return { revision, plan: { ...plan, sessions: plan.sessions.map((s) => withNewNames(s, definitions)) } };
+    });
+  }
+
+  private checkPlan(plan: Plan, packs: FrozenPack[]): Problem[] {
+    // The validator tells a plan from a log by this.
+    if (typeof plan.plan !== "string") return [{ code: "plan", where: "", message: "This is not a plan. A plan starts with its ID, such as: plan: winter_base" }];
+    return this.outside.spec.validate(toYaml(plan), packs.map((p) => p.yaml));
+  }
+
+  /** Words to a new plan, or to changes in one that is saved. Stores nothing. */
+  async interpretPlan(said: Line[], timeZone: string, current?: Plan, saved = false): Promise<PlanDraft> {
+    const { model, spec, store } = this.outside;
+    if (!model) throw new NotAvailable("No AI model is set up. You can still make and change plans by hand.");
+    if (saved && !current) throw new NotFound("There is no plan to change.");
+    const { packs } = await this.allPacks();
+    const pins = await this.pinsOf(undefined, packs);
+    const definitions = definitionsFor(pins, packs);
+    const context: PlanContext = {
+      said, current, saved, definitions, dimensions: spec.dimensions, pins,
+      aliases: (await store.aliases()).filter((a) => definitions.exercise(a.exercise)), today: dateIn(this.now(), timeZone),
+      taken: (await store.plans()).map((p) => p.plan.plan),
+      logged: saved ? (await store.sessions(200)).flatMap((s): Logged[] => (s.session.planned ? [{ planned: s.session.planned, date: s.session.start.slice(0, 10), id: s.id }] : [])) : [],
+    };
+    return this.askTwice<PlanAnswer | ChangeAnswer, PlanDraft>(saved ? ChangeAnswer : PlanAnswer,
+      (previous) => model.complete({ system: planSystemPrompt(context), user: planUserPrompt(context, previous), schema: planSchema(saved) }), (answer) => {
+        const draft = toPlanDraft(answer, context);
+        // A plan that waits for an answer may have no sessions yet.
+        if (draft.plan.sessions.length) draft.problems.push(...this.checkPlan(draft.plan, packs));
+        return draft;
+      });
+  }
+
+  /** A plan as text, from a file or another AI. Stores nothing. */
+  async readPlan(yaml: string): Promise<Plan> {
+    const { packs } = await this.allPacks();
+    const plan = fromYaml(yaml) as Plan | null | undefined;
+    // What is not YAML at all is for the validator to explain.
+    const problems = plan === undefined || (plan && typeof plan === "object" && "plan" in plan) ? this.outside.spec.validate(yaml, packs.map((p) => p.yaml)) : this.checkPlan({} as Plan, packs);
+    if (problems.length) throw new Invalid(problems);
+    return plan!;
+  }
+
+  /** Validate and store a new plan. No AI is involved, here or in the changes below. */
+  async addPlan(plan: Plan): Promise<StoredPlan> {
+    const problems = this.checkPlan(plan, (await this.allPacks()).packs);
+    if (problems.length) throw new Invalid(problems);
+    const stored = await this.outside.store.addPlan(inOrder(plan));
+    if (!stored) throw new Conflict(`There is already a plan called ${plan.plan}. Give this one another name.`);
+    return stored;
+  }
+
+  async replacePlan(id: string, revision: number, plan: Plan): Promise<StoredPlan> {
+    if (plan.plan !== id) throw new Invalid([{ code: "plan", where: "plan", message: `must stay ${id}, since sessions you have logged refer to it.` }]);
+    const problems = this.checkPlan(plan, (await this.allPacks()).packs);
+    if (problems.length) throw new Invalid(problems);
+    const stored = await this.outside.store.replacePlan(revision, inOrder(plan));
+    if (!stored) throw new Conflict("This plan was changed or deleted somewhere else. Reload and try again.");
+    return stored;
+  }
+
+  /** What was logged from it stays. */
+  async deletePlan(id: string, revision: number): Promise<void> {
+    if (!(await this.outside.store.deletePlan(id, revision))) throw new Conflict("This plan was changed or deleted somewhere else. Reload and try again.");
   }
 
   /** What is wrong with speech to text, or null if it works. */
@@ -381,6 +467,7 @@ export class Diary {
       sessions,
       measurements: await this.outside.store.measurements(),
       recordings,
+      plans: (await this.plans()).map((p) => p.plan),
       aliases: await this.outside.store.aliases(),
       packs: packs.map((p) => p.content),
       dimensions: this.outside.spec.dimensions,

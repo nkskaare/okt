@@ -1,14 +1,17 @@
 import { useRef, useState } from "react";
 import { Watch } from "lucide-react";
+import type { Logged } from "../src/core/plans.ts";
 import type { StoredSession } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
 import { api, Offline, reachable, type Overview } from "./api.ts";
-import { SessionEditor } from "./Editor.tsx";
+import { SessionEditor, withKey } from "./Editor.tsx";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
+import { plannedFor } from "./planning.ts";
+import { title } from "./show.ts";
 import { canListen } from "./voice.ts";
-import { cx, error, notice, page, primary, question } from "./ui.ts";
+import { cx, error, notice, page, primary, question, quiet } from "./ui.ts";
 
 export interface Open extends Draft {
   said: Line[];
@@ -28,7 +31,9 @@ export async function addFile(open: Open | null, file: File): Promise<Open> {
 }
 
 /** Check and correct everything before it is saved. */
-export function Review({ open, setOpen, overview, definitions, busy, run, onSaved, knownTags }: {
+export function Review({ open, setOpen, overview, definitions, busy, run, onSaved, knownTags, done }: {
+  /** Sessions that were planned. */
+  done: Logged[];
   knownTags: string[];
   open: Open; setOpen(open: Open | null): void; overview: Overview; definitions: Definitions; busy: string; run: Run; onSaved(): Promise<void>;
 }) {
@@ -54,6 +59,9 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
   const { bodyMass: weighed } = overview;
   const { start } = open.session;
   const lastBodyMass = weighed && (start.length > 10 ? Date.parse(weighed.at) <= Date.parse(start) : weighed.at.slice(0, 10) <= start) ? weighed.value : undefined;
+  /** What the plan has on that day, in case this was it. */
+  const planned = open.session.planned ? [] : plannedFor(overview.plans, done, start.slice(0, 10)).filter((p) => !p.done);
+  const setPlanned = (id: string | undefined) => setOpen({ ...open, session: withKey(open.session, "planned", id) });
   const asking = open.questions.length > 0;
   const box = overview.model && (
     <MessageBox text={text} setText={setText} onText={say} busy={busy} run={run} canRecord={overview.transcriber !== null && canListen()}
@@ -68,6 +76,11 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
       <SessionEditor key={open.said.length} session={open.session} aliases={open.aliases} definitions={definitions} dimensions={overview.dimensions} knownTags={knownTags}
         onChange={(session) => setOpen({ ...open, session, problems: [] })} onAliases={(aliases) => setOpen({ ...open, aliases })}
         bodyMass={open.bodyMass} lastBodyMass={lastBodyMass} onBodyMass={(bodyMass) => setOpen({ ...open, bodyMass })} />
+      {planned.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="From the plan"><span className="text-sm text-muted">Was this from the plan?</span>
+          {planned.map(({ plan, session }) => <button key={`${plan.plan}/${session.id}`} className="rounded-full border-line" onClick={() => setPlanned(`${plan.plan}/${session.id}`)}>{title(session.id)}</button>)}</div>
+      )}
+      {open.session.planned && <p className="text-sm">From the plan: {title(open.session.planned)} <button className={quiet} onClick={() => setPlanned(undefined)}>It was not</button></p>}
       {!asking && box}
       {open.said.length > 0 && (
         <details>

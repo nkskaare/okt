@@ -1,6 +1,6 @@
 import type { DiaryStore } from "../src/core/ports.ts";
 import { recordingFile } from "../src/core/recordings.ts";
-import type { Alias, FrozenPack, Log, Recording, StoredMeasurement, StoredSession } from "../src/core/types.ts";
+import type { Alias, FrozenPack, Log, Recording, StoredMeasurement, StoredPlan, StoredSession } from "../src/core/types.ts";
 import type { View } from "../src/core/views.ts";
 
 /** Storage for tests. It must behave like MongoStore: store.test.ts checks both. */
@@ -12,6 +12,7 @@ export function memoryStore(): DiaryStore {
   const logs = new Map<string, Log>();
   const aliases = new Map<string, Alias>();
   let sessions: StoredSession[] = [];
+  const plans = new Map<string, StoredPlan>();
   const recordings = new Map<string, { recording: Recording; addedAt: Date }>();
   const measurements = new Map<string, StoredMeasurement>();
   let next = 1;
@@ -50,6 +51,18 @@ export function memoryStore(): DiaryStore {
       sessions = sessions.filter((s) => s.id !== id || s.revision !== revision);
       return sessions.length < before;
     },
+    plans: async () => copy([...plans].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p)),
+    addPlan: async (plan) => {
+      if (plans.has(plan.plan)) return null;
+      plans.set(plan.plan, copy({ revision: 1, plan }));
+      return copy(plans.get(plan.plan)!);
+    },
+    replacePlan: async (revision, plan) => {
+      if (plans.get(plan.plan)?.revision !== revision) return null;
+      plans.set(plan.plan, copy({ revision: revision + 1, plan }));
+      return copy(plans.get(plan.plan)!);
+    },
+    deletePlan: async (id, revision) => plans.get(id)?.revision === revision && plans.delete(id),
     aliases: async () => copy([...aliases].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, a]) => a)),
     putAlias: async (alias) => void aliases.set(key(alias.name), copy(alias)),
     deleteAlias: async (name) => void aliases.delete(key(name)),

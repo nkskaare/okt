@@ -17,6 +17,8 @@ Status: early prototype.
 5. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
 6. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.
 
+With a plan, **Record** shows what is on it today, and starts it with one tap. See [Plans](#plans).
+
 A session that is already over can be described in one go, read from a watch file or filled in by hand. Everything also works without any AI.
 
 A session going on is kept in the browser, so it survives closing the page, but not clearing the browser's data. It reaches the server when you save it.
@@ -50,7 +52,7 @@ Open http://localhost:3000.
 | Any service with an OpenAI-style API | `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | That service |
 | None | `LLM_PROVIDER=none` | Nowhere |
 
-The AI is sent what you type, the packs and your remembered names. When you correct a session, it is sent that session too. It is never sent the rest of your diary.
+The AI is sent what you type, the packs and your remembered names. When you correct a session, it is sent that session too, and what the plan said if it was planned. When you change a plan, it is sent the plan and which of its sessions are done. It is never sent the rest of your diary.
 
 For a local model, start the bundled Ollama and download a model once:
 
@@ -88,6 +90,20 @@ This is [Speaches](https://github.com/speaches-ai/speaches) running OpenAI's ope
 Any other server with an OpenAI-style `/audio/transcriptions` works too.
 
 Keyboard dictation and tools such as Wispr Flow type straight into the text box, so they need none of this.
+
+### Plans
+
+**Plan** shows your week. There are three ways to add a plan, and all end in a form to check before it is saved:
+
+- **Describe or paste.** Say what you do each week, paste a plan from anywhere, or ask the AI for one. It keeps ranges such as 6–8 reps. Numbers that are not in your words are listed.
+- **By hand.** Choose sessions, days and exercises. A target can be `8`, `8-12`, `8+` or `<=8`.
+- **OES file.** A plan in the specification's own format, such as one another AI wrote.
+
+**Start** records a session from the plan. What is left of it is on the screen, and one tap logs a set as planned. Only exact numbers are filled in, so for a range you are asked what it was. You can also say "first set as planned". A session you logged some other way can be linked to the plan when you check it, and one that was a few days early or late still counts.
+
+When life comes up, tap a session to move, remove or change it, or write "I can't train on Thursday, move it to Friday". For the latter the AI only names the changes. Code makes them, so the rest of the plan stays as it is, and you see them before they are saved. You can also move a session and everything after it, and undo the last change.
+
+Every change edits the plan document itself, which you find under **The document**. The specification has no exceptions in a plan that repeats, so changing a single week writes it out week by week for a year from then, as the specification says to. Changing every week keeps it repeating.
 
 ### When a set was finished
 
@@ -188,6 +204,7 @@ docker compose exec -T mongo mongorestore --archive --gzip < backup.archive
 | `sessions` | Session, exactly as in the spec, under `session` | Yes, `revision` counts the changes |
 | `logs` | Set of pinned pack versions | Never |
 | `packs` | Pack version that a log has pinned, or that you published | Never |
+| `plans` | Plan, exactly as in the spec, under `plan` | Yes, `revision` counts the changes |
 | `aliases` | Name you taught it | Yes |
 | `recordings` | Watch file: its samples in stored units, one list per dimension | Never. Deleted with its session, or later if the draft was not saved within a day |
 | `files` | Watch file, exactly as it came | As above |
@@ -259,6 +276,8 @@ The AI is never trusted to get the format right. Each message goes through these
 7. **Point out guesses.** Numbers that are not in your words are listed for you to check.
 
 Saving validates again, without any AI.
+
+Plans go the same way, in `src/core/draft-plan.ts` and `Diary.interpretPlan`. A new plan is written in full. For one that is saved the reply is a list of changes, which `src/core/plans.ts` makes.
 
 To add a kind of watch file, implement `RecordingReader` and list it in `src/adapters/recording-files.ts`. To add an AI model, a transcription service or another database, implement its port from `src/core/ports.ts` in a new file in `src/adapters/`, and choose it in `src/main.ts`.
 

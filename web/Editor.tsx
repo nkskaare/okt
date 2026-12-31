@@ -102,7 +102,7 @@ function replaceIn(entries: Entry[], [index, ...rest]: number[], next: Entry | n
 
 const DONE = "text-accent";
 
-const CHIP = "flex min-h-9 items-center gap-1 rounded-full px-3 py-0 text-sm";
+export const CHIP = "flex min-h-9 items-center gap-1 rounded-full px-3 py-0 text-sm";
 /** Any word can be a tag. Earlier ones are one tap away. */
 function Tags({ name, tags, known, onChange }: { name: string; tags: string[]; known: string[]; onChange(tags: string[]): void }) {
   const [text, setText] = useState("");
@@ -301,7 +301,7 @@ export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass,
       <EffortPicker value={session.effort} steps={dimensions.effort!.steps!} onChange={set("effort")} />
       <Labelled label="Notes"><textarea rows={2} value={session.notes ?? ""} onChange={(e) => set("notes")(e.target.value)} /></Labelled>
 
-      <Entries entries={entries} {...shared} onEdit={setEditing} editor={(entry, path) => path === editing && (
+      <Entries<ExerciseEntry> entries={entries} {...shared} onEdit={setEditing} editor={(entry, path) => path === editing && (
         <ExerciseEditor {...shared} entry={entry} onDone={() => setEditing(null)} onChange={(next) => {
           setEntries(replaceIn(entries, path.split(".").map(Number), next));
           if (!next) setEditing(null);

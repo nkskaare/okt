@@ -159,20 +159,27 @@ function onDays(plan: Plan, session: PlanSession, days: number[], every?: number
 const together = (day: number) => (d: number) => d >= day && (d - day) % 7 === 0;
 const inWeek = (weekdays: Weekday[]) => WEEKDAYS.filter((w) => weekdays.includes(w));
 
-/** Only this one, unless `every`. One time of a session that repeats is skipped, and done as a session of its own on the new date. */
-export function moveSession(plan: Plan, id: string, from: string, to: string, every: boolean): Plan {
+/** A session that was simply missed does not change the plan, so that plan and log can be compared. */
+function notMissed(id: string, date: string, today: string) {
+  if (date < today) throw new Error(`${id} on ${date} is over. The plan stays as it was, and the log shows it was not done.`);
+}
+
+/** Only this one, unless `every`. One that was missed stays, and is planned again on the new date. One time of a session that repeats is skipped, and done as a session of its own on the new date. */
+export function moveSession(plan: Plan, id: string, from: string, to: string, every: boolean, today: string): Plan {
   const session = on(plan, id, from);
   if (from === to) return plan;
   inside(plan, to);
+  if (!every) {
+    notMissed(id, to, today);
+    if (occurrences(withSessions(plan, [session]), to, to).length) throw new Error("The same session is already planned on that day.");
+    if (from < today) return addSession(plan, session, to, false);
+  }
   const by = daysBetween(from, to);
   const day = dayOf(plan, from);
   const { weekdays, days, every: length } = session;
   if (session.date !== undefined) return put(plan, id, { ...session, date: to });
   if (!repeats(session)) return onDays(plan, session, days!.map((d) => ((every ? together(day)(d) : d === day) ? d + by : d)));
-  if (!every) {
-    if (occurrences(withSessions(plan, [session]), to, to).length) throw new Error("The same session is already planned on that day.");
-    return addSession(skipSession(plan, id, from, false), session, to, false);
-  }
+  if (!every) return addSession(skipSession(plan, id, from, false, today), session, to, false);
   // A single time that was skipped is still skipped. Ranges, such as a holiday, stay put.
   const moves = (date: string) => (weekdays ? weekdayIn(date) === weekdayIn(from) : (dayOf(plan, date) - day) % length! === 0);
   const shift = weekdays ? WEEKDAYS.indexOf(weekdayIn(to)) - WEEKDAYS.indexOf(weekdayIn(from)) : by % length!;
@@ -185,8 +192,9 @@ export function moveSession(plan: Plan, id: string, from: string, to: string, ev
   return onDays(plan, moved, days!.map((d) => ((day - d) % length! !== 0 ? d : d + shift < 1 ? d + shift + length! : d + shift)), length);
 }
 
-export function skipSession(plan: Plan, id: string, date: string, every: boolean): Plan {
+export function skipSession(plan: Plan, id: string, date: string, every: boolean, today: string): Plan {
   const session = on(plan, id, date);
+  if (!every) notMissed(id, date, today);
   const { weekdays, days, every: length } = session;
   if (session.date !== undefined) return put(plan, id, null);
   if (!every && repeats(session)) return put(plan, id, except(session, date, date));
@@ -199,8 +207,10 @@ export function skipSession(plan: Plan, id: string, date: string, every: boolean
   return onDays(plan, session, days!.filter((d) => !goes(d)), length);
 }
 
-/** Skips every session that repeats, or only one of them, from one date to another. What is planned for a single date stays. */
-export function skipDates(plan: Plan, from: string, to: string, id?: string): Plan {
+/** Skips every session that repeats, or only one of them, from one date to another. Days that are over and what is planned for a single date stay. */
+export function skipDates(plan: Plan, from: string, to: string, today: string, id?: string): Plan {
+  if (to >= from) notMissed("Everything", to, today);
+  if (from < today && to >= today) from = today;
   if (id && !repeats(find(plan, id))) throw new Error(`${id} does not repeat, so move it or remove it instead.`);
   return withSessions(plan, sessionsOf(plan).map((s) => (repeats(s) && (!id || s.id === id) ? except(s, from, to) : s)));
 }
@@ -211,9 +221,9 @@ export const activeIn = (plan: Plan, from: string, to: string) =>
 /**
  * Everything from a date on, moved by the days between the two. For when a week was
  * lost. As when `start` moves, weekdays and dates stay put, but weekday sessions in
- * the days that were lost are skipped.
+ * the days ahead that are lost are skipped. Those that were missed stay.
  */
-export function shiftPlan(plan: Plan, from: string, to: string): Plan {
+export function shiftPlan(plan: Plan, from: string, to: string, today: string): Plan {
   if (!plan.start) throw new Error("The plan has not started, so there is nothing to move.");
   if (from === to) return plan;
   const by = daysBetween(from, to);
@@ -231,8 +241,9 @@ export function shiftPlan(plan: Plan, from: string, to: string): Plan {
     const { days, every } = session;
     if (!days && !session.weekdays) return [session];
     if (session.weekdays || (by > 0 && every && by % every === 0)) {
-      const lost = by > 0 && occurrences(withSessions(next, [session]), from, addDays(to, -1)).length > 0;
-      return [lost ? except(session, from, addDays(to, -1)) : session];
+      const first = from < today ? today : from;
+      const lost = occurrences(withSessions(next, [session]), first, addDays(to, -1)).length > 0;
+      return [lost ? except(session, first, addDays(to, -1)) : session];
     }
     if (!every) return [{ ...session, days: [...new Set(days!.map(later))].sort((a, b) => a - b) }];
     // The rhythm changes on the way, so it is one session until then and another from then on.
@@ -275,11 +286,12 @@ export function addSession(plan: Plan, session: PlanSession, date: string | null
 }
 
 /** New contents, every time or only on one date. That one then becomes a session of its own. */
-export function changeSession(plan: Plan, session: PlanSession, date: string | null): Plan {
+export function changeSession(plan: Plan, session: PlanSession, date: string | null, today: string): Plan {
   const before = find(plan, session.id);
+  if (date) notMissed(session.id, date, today);
   const once = before.date !== undefined || (!repeats(before) && before.days?.length === 1);
   if (!date || once) return put(plan, before.id, { ...contentsOf(session), id: before.id, ...scheduleOf(before) });
-  return addSession(skipSession(plan, session.id, date, false), session, date, false);
+  return addSession(skipSession(plan, session.id, date, false, today), session, date, false);
 }
 
 const withoutId = ({ id, ...rest }: Omit<PlanSession, keyof Schedule>) => rest;

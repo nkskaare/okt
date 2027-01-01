@@ -200,10 +200,11 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
   const act = (what: string, change: (plan: Plan) => Plan, to?: string) => void save(stored, what, change).then(() => onMoved(to));
   const move = (to: string) => {
     if (!to || to === date) return;
-    if (scope === "rest") act(`Everything from ${day(date)} is moved to ${day(to)}.`, (p) => shiftPlan(p, date, to), to);
-    else act(`${name} is moved to ${every ? longWeekday(to) : day(to)}.`, (p) => moveSession(p, session.id, date, to, every), to);
+    if (scope === "rest") act(`Everything from ${day(date)} is moved to ${day(to)}.`, (p) => shiftPlan(p, date, to, now), to);
+    else act(date < now && !every ? `${name} is planned again on ${day(to)}.` : `${name} is moved to ${every ? longWeekday(to) : day(to)}.`, (p) => moveSession(p, session.id, date, to, every, now), to);
   };
   const near = Array.from({ length: 7 }, (_, i) => addDays(mondayOf(date) < now ? now : mondayOf(date), i)).filter((d) => d !== date);
+  const missed = date < now && scope === "once" && <p className={hint}>You missed this one. It stays in the plan as not done, and is planned again on the new day.</p>;
   const stays = scope === "rest" && <p className={hint}>Sessions on fixed weekdays and dates stay on them. Weekday sessions before the new date are left out.</p>;
   return (
     <article className="min-w-0">
@@ -221,8 +222,8 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
               <button className={cx(date <= now && primary, "flex items-center gap-1.5")} disabled={!!busy} onClick={() => onStart(item)}><Play size={16} aria-hidden="true" />Start</button>
               {date <= now && <button disabled={!!busy} onClick={() => onDone(item)}>Already done</button>}
               <button aria-expanded={doing === "move"} disabled={!!busy} onClick={() => begin("move")}>Move</button>
-              <button aria-expanded={doing === "skip"} disabled={!!busy} onClick={() => begin("skip")}>Remove</button>
-              <button aria-expanded={doing === "edit"} disabled={!!busy} onClick={() => begin("edit")}>Change</button>
+              {date >= now && <button aria-expanded={doing === "skip"} disabled={!!busy} onClick={() => begin("skip")}>Remove</button>}
+              {date >= now && <button aria-expanded={doing === "edit"} disabled={!!busy} onClick={() => begin("edit")}>Change</button>}
             </div>
           )}
           {doing === "move" && !done && (
@@ -230,22 +231,22 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
               <ScopeChoice value={scope} onChange={setScope} choices={[...choices, ["rest", "This and everything after"]]} />
               <div className="flex flex-wrap items-center gap-1.5">
                 {near.map((d) => <button key={d} className={cx(CHIP, "border-muted")} disabled={!!busy} onClick={() => move(d)}>{d === now ? "Today" : every ? longWeekday(d) : day(d, { weekday: "short", day: "numeric" })}</button>)}
-                <label className="flex items-center gap-2 text-sm text-muted">or <input type="date" className="w-auto!" aria-label="Another date" onChange={(e) => e.target.value.length === 10 && Number(e.target.value.slice(0, 4)) > 2000 && move(e.target.value)} /></label>
+                <label className="flex items-center gap-2 text-sm text-muted">or <input type="date" className="w-auto!" min={now} aria-label="Another date" onChange={(e) => e.target.value.length === 10 && Number(e.target.value.slice(0, 4)) > 2000 && move(e.target.value)} /></label>
               </div>
-              {stays}
+              {stays}{missed}
             </div>
           )}
           {doing === "skip" && !done && (
             <div className="grid gap-3 border-l-2 border-accent pl-3" role="group" aria-label={`Remove ${name}`}>
               <ScopeChoice value={scope} onChange={setScope} choices={choices} />
-              <button className={cx(primary, "justify-self-start")} disabled={!!busy} onClick={() => act(every ? session.weekdays || !session.every ? `${name} is removed from ${longWeekday(date)}s.` : `${name} is removed.` : `${name} on ${day(date)} is removed.`, (p) => skipSession(p, session.id, date, every))}>Remove it</button>
+              <button className={cx(primary, "justify-self-start")} disabled={!!busy} onClick={() => act(every ? session.weekdays || !session.every ? `${name} is removed from ${longWeekday(date)}s.` : `${name} is removed.` : `${name} on ${day(date)} is removed.`, (p) => skipSession(p, session.id, date, every, now))}>Remove it</button>
             </div>
           )}
           {doing === "edit" && !done && (
             <div className="grid gap-3 border-l-2 border-accent pl-3" role="group" aria-label={`Change ${name}`}>
               <PlanSessionEditor session={edited} onChange={setEdited} definitions={definitionsFor(withPins(plan, overview.pins).packs)} dimensions={dimensions} />
               <ScopeChoice value={scope} onChange={setScope} choices={repeats(session) || (session.days?.length ?? 1) > 1 ? [["once", "Only this one"], ["every", "Every time"]] : []} />
-              <button className={cx(primary, "justify-self-start")} disabled={!!busy} onClick={() => act(`${name} is changed.`, (p) => changeSession(p, edited, every ? null : date))}>Save change</button>
+              <button className={cx(primary, "justify-self-start")} disabled={!!busy} onClick={() => act(`${name} is changed.`, (p) => changeSession(p, edited, every ? null : date, now))}>Save change</button>
             </div>
           )}
         </div>
@@ -334,7 +335,7 @@ function AskForChange({ overview, busy, run, saveAll }: Props & { saveAll: SaveA
   const same = current && (["sessions", "start", "end", "goals"] as const).every((k) => JSON.stringify(current.draft.plan[k]) === JSON.stringify(stored.plan[k]));
   const away = current?.draft.away ?? [];
   const others = overview.plans.filter((p) => p !== stored && away.some(({ from, to }) => activeIn(p.plan, from, to)));
-  const leave = (plan: Plan) => away.filter(({ from, to }) => activeIn(plan, from, to)).reduce((p, { from, to }) => skipDates(p, from, to), plan);
+  const leave = (plan: Plan) => away.filter(({ from, to }) => activeIn(plan, from, to)).reduce((p, { from, to }) => skipDates(p, from, to, today()), plan);
   const ends = current && current.draft.plan.end !== stored.plan.end ? lastDate(current.draft.plan) : null;
   return (
     <section className={section} aria-label="Change of plans">
@@ -365,7 +366,7 @@ function AskForChange({ overview, busy, run, saveAll }: Props & { saveAll: SaveA
 function Away({ overview, busy, saveAll }: Props & { saveAll: SaveAll }) {
   const [{ from, to }, set] = useState({ from: "", to: "" });
   const [open, setOpen] = useState(false);
-  const ready = from !== "" && to >= from;
+  const ready = from >= today() && to >= from;
   const active = ready ? overview.plans.filter(({ plan }) => activeIn(plan, from, to)) : [];
   const stay = ready ? agenda(overview.plans.map((p) => p.plan), [], from, to).filter((i) => !repeats(i.session)) : [];
   if (!overview.plans.some(({ plan }) => plan.start && sessionsOf(plan).some(repeats))) return null;
@@ -375,12 +376,12 @@ function Away({ overview, busy, saveAll }: Props & { saveAll: SaveAll }) {
       <div className="mt-3 grid gap-3">
         <p className={hint}>Skips these days in all your plans. You do not need this for a session you missed.</p>
         <div className={fieldGrid}>
-          <Labelled label="First day away"><input type="date" value={from} onChange={(e) => set({ from: e.target.value, to })} /></Labelled>
+          <Labelled label="First day away"><input type="date" min={today()} value={from} onChange={(e) => set({ from: e.target.value, to })} /></Labelled>
           <Labelled label="Last day away"><input type="date" min={from} value={to} onChange={(e) => set({ from, to: e.target.value })} /></Labelled>
         </div>
         {stay.length > 0 && <p className={notice}>Planned for a single date, so move or remove yourself: {stay.map((i) => `${title(i.session.id)} on ${day(i.date)}`).join(", ")}.</p>}
         {ready && !active.length && <p className={hint}>Nothing repeats in those days.</p>}
-        <button className={cx(primary, "justify-self-start")} disabled={!!busy || !active.length} onClick={() => void saveAll(active.map((p) => [p, (plan) => skipDates(plan, from, to)]), `Nothing repeats from ${day(from)} to ${day(to)}.`).then(() => { set({ from: "", to: "" }); setOpen(false); })}>Skip these days</button>
+        <button className={cx(primary, "justify-self-start")} disabled={!!busy || !active.length} onClick={() => void saveAll(active.map((p) => [p, (plan) => skipDates(plan, from, to, today())]), `Nothing repeats from ${day(from)} to ${day(to)}.`).then(() => { set({ from: "", to: "" }); setOpen(false); })}>Skip these days</button>
       </div>
     </details>
   );

@@ -77,81 +77,96 @@ test("exceptions are skipped, and stay put when the start moves", () => {
 });
 
 test("one time can be skipped or moved, and the session still repeats", () => {
-  const moved = moveSession(weekly, "strength", "2026-12-31", "2027-01-01", false);
+  const moved = moveSession(weekly, "strength", "2026-12-31", "2027-01-01", false, TODAY);
   expect(dates(moved)).toEqual(WEEKS.with(1, "2027-01-01 strength_2"));
   expect(sessionsOf(moved)).toEqual([{ ...strength, except: ["2026-12-31"] }, sessionsOf(weekly)[1], { ...moved.sessions![2], id: "strength_2", date: "2027-01-01", entries: strength.entries }]);
   expect(moved.sessions![2]).not.toHaveProperty("except");
   valid(moved);
   // Moving it again only changes the date.
-  expect(dates(moveSession(moved, "strength_2", "2027-01-01", "2027-01-02", false))).toEqual(WEEKS.with(1, "2027-01-02 strength_2"));
-  const skipped = skipSession(moved, "long_run", "2027-01-03", false);
+  expect(dates(moveSession(moved, "strength_2", "2027-01-01", "2027-01-02", false, TODAY))).toEqual(WEEKS.with(1, "2027-01-02 strength_2"));
+  const skipped = skipSession(moved, "long_run", "2027-01-03", false, TODAY);
   expect(dates(skipped)).toEqual(WEEKS.with(1, "2027-01-01 strength_2").toSpliced(2, 1));
   expect(sessionsOf(skipped)[1]).toMatchObject({ days: [7], every: 7, except: ["2027-01-03"] });
   valid(skipped);
   // What does not repeat needs no exception.
-  expect(sessionsOf(skipSession(only({ days: [1, 4] }), "a", "2026-12-31", false))).toEqual([{ id: "a", days: [1] }]);
-  expect(sessionsOf(moveSession(only({ date: "2027-01-05" }), "a", "2027-01-05", "2027-01-06", false))).toEqual([{ id: "a", date: "2027-01-06" }]);
+  expect(sessionsOf(skipSession(only({ days: [1, 4] }), "a", "2026-12-31", false, TODAY))).toEqual([{ id: "a", days: [1] }]);
+  expect(sessionsOf(moveSession(only({ date: "2027-01-05" }), "a", "2027-01-05", "2027-01-06", false, TODAY))).toEqual([{ id: "a", date: "2027-01-06" }]);
 
-  expect(() => skipSession(weekly, "strength", "2026-12-30", false)).toThrow("not planned");
-  expect(() => skipSession(skipped, "long_run", "2027-01-03", false)).toThrow("not planned");
-  expect(() => moveSession(weekly, "strength", "2026-12-28", "2026-12-31", false)).toThrow("already planned");
-  expect(() => moveSession(weekly, "strength", "2026-12-21", "2026-12-20", false)).toThrow("too early");
-  expect(() => moveSession({ ...weekly, end: 14 }, "strength", "2026-12-31", "2027-01-04", false)).toThrow("too late");
+  expect(() => skipSession(weekly, "strength", "2026-12-30", false, TODAY)).toThrow("not planned");
+  expect(() => skipSession(skipped, "long_run", "2027-01-03", false, TODAY)).toThrow("not planned");
+  expect(() => moveSession(weekly, "strength", "2027-01-04", "2027-01-07", false, TODAY)).toThrow("already planned");
+  expect(() => moveSession(weekly, "strength", "2026-12-21", "2026-12-20", true, TODAY)).toThrow("too early");
+  expect(() => moveSession({ ...weekly, end: 14 }, "strength", "2026-12-31", "2027-01-04", false, TODAY)).toThrow("too late");
+});
+
+test("a session that was missed does not change the plan", () => {
+  expect(() => skipSession(weekly, "strength", "2026-12-28", false, TODAY)).toThrow("is over");
+  expect(() => changeSession(weekly, strength, "2026-12-28", TODAY)).toThrow("is over");
+  expect(() => skipDates(weekly, "2026-12-21", "2026-12-27", TODAY)).toThrow("is over");
+  // It can be planned again, and the one that was missed stays.
+  const again = moveSession(weekly, "strength", "2026-12-28", "2026-12-30", false, TODAY);
+  expect(dates(again)).toEqual(WEEKS.toSpliced(1, 0, "2026-12-30 strength_2"));
+  expect(sessionsOf(again).slice(0, 2)).toEqual(sessionsOf(weekly));
+  expect(() => moveSession(weekly, "strength", "2026-12-28", "2026-12-29", false, TODAY)).toThrow("is over");
+  // Only days ahead are skipped.
+  expect(sessionsOf(skipDates(weekly, "2026-12-26", "2027-01-02", TODAY))[0]!.except).toEqual([{ from: TODAY, to: "2027-01-02" }]);
+  expect(sessionsOf(shiftPlan(weekly, "2026-12-28", "2027-01-04", TODAY))[0]!.except).toEqual([{ from: TODAY, to: "2027-01-03" }]);
+  expect(shiftPlan(weekly, "2026-12-22", "2026-12-29", TODAY)).toEqual(weekly);
 });
 
 test("a holiday skips everything that repeats", () => {
-  const plan = { ...skipSession(weekly, "strength", "2027-01-04", false) };
+  const plan = { ...skipSession(weekly, "strength", "2027-01-04", false, TODAY) };
   plan.sessions = [...sessionsOf(plan), { id: "race", date: "2027-01-05" }, { id: "any" }];
-  const away = skipDates(plan, "2026-12-31", "2027-01-06");
+  const away = skipDates(plan, "2026-12-31", "2027-01-06", TODAY);
   valid(away);
   expect(dates(away)).toEqual(["2026-12-28 strength", "2027-01-05 race", "2027-01-07 strength", "2027-01-10 long_run"]);
   // The range covers the single date, and the same range again adds nothing.
   expect(sessionsOf(away).map((s) => s.except)).toEqual([[{ from: "2026-12-31", to: "2027-01-06" }], [{ from: "2026-12-31", to: "2027-01-06" }], undefined, undefined]);
-  expect(skipDates(away, "2027-01-02", "2027-01-03")).toEqual(away);
-  expect(sessionsOf(skipDates(weekly, "2027-01-01", "2027-01-04", "strength"))[1]).not.toHaveProperty("except");
-  expect(() => skipDates(plan, "2027-01-01", "2027-01-08", "race")).toThrow("does not repeat");
-  expect(() => skipDates(plan, "2027-01-08", "2027-01-01")).toThrow("before");
+  expect(skipDates(away, "2027-01-02", "2027-01-03", TODAY)).toEqual(away);
+  expect(sessionsOf(skipDates(weekly, "2027-01-01", "2027-01-04", TODAY, "strength"))[1]).not.toHaveProperty("except");
+  expect(() => skipDates(plan, "2027-01-01", "2027-01-08", TODAY, "race")).toThrow("does not repeat");
+  expect(() => skipDates(plan, "2027-01-08", "2027-01-01", TODAY)).toThrow("before");
   expect([weekly, { ...weekly, end: 10 }, { ...weekly, start: undefined }, only({ date: "2027-01-02" })].map((p) => activeIn(p as Plan, "2027-01-01", "2027-01-04"))).toEqual([true, false, false, false]);
 });
 
 test("every time can change, and the session still repeats", () => {
   const first = (plan: Plan) => sessionsOf(plan)[0];
-  expect(first(moveSession(weekly, "strength", "2026-12-31", "2027-01-01", true))).toEqual({ ...strength, weekdays: ["monday", "friday"] });
-  expect(first(skipSession(weekly, "strength", "2027-01-04", true))).toEqual({ ...strength, weekdays: ["thursday"] });
-  expect(() => moveSession(weekly, "strength", "2026-12-31", "2027-01-04", true)).toThrow("already planned");
+  expect(first(moveSession(weekly, "strength", "2026-12-31", "2027-01-01", true, TODAY))).toEqual({ ...strength, weekdays: ["monday", "friday"] });
+  expect(first(skipSession(weekly, "strength", "2027-01-04", true, TODAY))).toEqual({ ...strength, weekdays: ["thursday"] });
+  expect(() => moveSession(weekly, "strength", "2026-12-31", "2027-01-04", true, TODAY)).toThrow("already planned");
   // One time that was skipped still is, but a holiday stays where it is.
   const skips = { ...strength, except: ["2027-01-07", { from: "2027-01-14", to: "2027-01-15" }] };
-  expect(first(moveSession({ ...weekly, sessions: [skips] }, "strength", "2026-12-31", "2027-01-01", true))?.except).toEqual(["2027-01-08", { from: "2027-01-14", to: "2027-01-15" }]);
-  expect(first(moveSession(only({ days: [1], every: 3, except: ["2026-12-31"] }), "a", "2027-01-03", "2027-01-04", true))).toEqual({ id: "a", days: [2], every: 3, except: ["2027-01-01"] });
+  expect(first(moveSession({ ...weekly, sessions: [skips] }, "strength", "2026-12-31", "2027-01-01", true, TODAY))?.except).toEqual(["2027-01-08", { from: "2027-01-14", to: "2027-01-15" }]);
+  expect(first(moveSession(only({ days: [1], every: 3, except: ["2026-12-31"] }), "a", "2027-01-03", "2027-01-04", true, TODAY))).toEqual({ id: "a", days: [2], every: 3, except: ["2027-01-01"] });
   const often = only({ days: [1, 4], every: 7 });
-  expect(first(moveSession(often, "a", "2027-01-07", "2027-01-08", true))).toEqual({ id: "a", days: [1, 5], every: 7 });
-  expect(first(moveSession(often, "a", "2027-01-04", "2027-01-03", true))).toEqual({ id: "a", days: [4, 7], every: 7 });
-  expect(first(skipSession(often, "a", "2027-01-04", true))).toEqual({ id: "a", days: [4], every: 7 });
+  expect(first(moveSession(often, "a", "2027-01-07", "2027-01-08", true, TODAY))).toEqual({ id: "a", days: [1, 5], every: 7 });
+  expect(first(moveSession(often, "a", "2027-01-04", "2027-01-03", true, TODAY))).toEqual({ id: "a", days: [4, 7], every: 7 });
+  expect(first(skipSession(often, "a", "2027-01-04", true, TODAY))).toEqual({ id: "a", days: [4], every: 7 });
   // Listed one by one, it goes for that weekday from then on.
-  expect(first(moveSession(only({ days: [1, 8, 10, 15] }), "a", "2027-01-04", "2027-01-05", true))).toEqual({ id: "a", days: [1, 9, 10, 16] });
+  expect(first(moveSession(only({ days: [1, 8, 10, 15] }), "a", "2027-01-04", "2027-01-05", true, TODAY))).toEqual({ id: "a", days: [1, 9, 10, 16] });
 });
 
 test("the rest of the plan can be pushed back, but weekdays stay", () => {
   const plan: Plan = { ...weekly, end: 84, goals: [{ id: "g", day: 42, exercise: "core/pull_up", target: { reps: { from: 10 } } }] };
   valid(plan);
-  const pushed = shiftPlan(plan, "2026-12-31", "2027-01-07");
+  const pushed = shiftPlan(plan, "2026-12-31", "2027-01-07", TODAY);
   valid(pushed);
   expect(dates(pushed, "2026-12-28", "2027-01-17")).toEqual(["2026-12-28 strength", "2027-01-07 strength", "2027-01-10 long_run", "2027-01-11 strength", "2027-01-14 strength", "2027-01-17 long_run"]);
   // A whole number of rounds is only skipped. Nothing is listed day by day.
   expect(sessionsOf(pushed)).toEqual(sessionsOf(weekly).map((s) => ({ ...s, except: [{ from: "2026-12-31", to: "2027-01-06" }] })));
   // Otherwise the rhythm changes, and it is a new session from then on.
-  const third = shiftPlan(only({ days: [1, 2], every: 4 }), "2027-01-02", "2027-01-04");
+  const third = shiftPlan(only({ days: [1, 2], every: 4 }), "2027-01-02", "2027-01-04", TODAY);
   valid(third);
   expect(sessionsOf(third)).toEqual([{ id: "a", days: [1, 2, 5] }, { id: "a_2", days: [8, 11], every: 4 }]);
   expect(on(third, "2027-01-13")).toEqual(["12-28", "12-29", "01-01", "01-04", "01-07", "01-08", "01-11", "01-12"]);
-  const earlier = shiftPlan(only({ days: [1], every: 7 }), "2027-01-11", "2027-01-04");
+  const earlier = shiftPlan(only({ days: [1], every: 7 }), "2027-01-11", "2027-01-04", TODAY);
   expect(on(earlier, "2027-01-20")).toEqual(["12-28", "01-04", "01-11", "01-18"]);
-  const short = shiftPlan(only({ days: [1], every: 7 }, { end: "2027-01-12" }), "2027-01-11", "2027-01-14");
+  const short = shiftPlan(only({ days: [1], every: 7 }, { end: "2027-01-12" }), "2027-01-11", "2027-01-14", TODAY);
   valid(short);
   expect(on(short)).toEqual(["12-28", "01-04"]);
   expect(pushed).toMatchObject({ end: 91, goals: [{ day: 49 }] });
   expect(occurrences(pushed, "2027-03-15", "2027-03-31").at(-1)!.date).toBe(lastDate(pushed));
-  expect(shiftPlan(weekly, "2026-12-21", "2027-01-04")).toEqual({ ...weekly, start: "2027-01-04" });
+  expect(shiftPlan(weekly, "2026-12-21", "2027-01-04", TODAY)).toEqual({ ...weekly, start: "2027-01-04" });
 });
 
 test("sessions can be added, changed and removed", () => {
@@ -167,8 +182,8 @@ test("sessions can be added, changed and removed", () => {
   expect(() => addSession(weekly, bike, "2026-12-19", false)).toThrow("too early");
 
   const light = { ...strength, notes: "Light today" };
-  expect(sessionsOf(changeSession(weekly, light, null))[0]).toEqual(light);
-  const once = changeSession(weekly, light, "2026-12-31");
+  expect(sessionsOf(changeSession(weekly, light, null, TODAY))[0]).toEqual(light);
+  const once = changeSession(weekly, light, "2026-12-31", TODAY);
   expect(dates(once)).toEqual(WEEKS.with(1, "2026-12-31 strength_2"));
   expect(sessionsOf(once).map((s) => s.notes)).toEqual([undefined, undefined, "Light today"]);
   valid(once);
@@ -210,7 +225,7 @@ test("old forms are not accepted, and the server says what is stored in one", as
 });
 
 test("changes are listed", () => {
-  const after = moveSession(skipSession(weekly, "long_run", "2027-01-03", false), "strength", "2026-12-31", "2027-01-01", false);
+  const after = moveSession(skipSession(weekly, "long_run", "2027-01-03", false, TODAY), "strength", "2026-12-31", "2027-01-01", false, TODAY);
   expect(changesBetween(weekly, after, TODAY).map(({ session, ...c }) => ({ id: session.id, ...c }))).toEqual([
     { id: "strength", kind: "moved", date: "2026-12-31", to: "2027-01-01" }, { id: "long_run", kind: "removed", date: "2027-01-03" }]);
 });

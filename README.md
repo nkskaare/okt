@@ -111,7 +111,7 @@ Goals and blocks from a plan file are kept and shown, but are so far only change
 
 Every change edits the plan document itself, which you find under **The document**.
 
-When a session that repeats is skipped once, the date goes in its `except`. When it is moved once, the new day is a session of its own with a `date`. **Going away?** skips a period in all your plans, and you can see and remove skipped dates under **Edit plan**. A session you simply missed is left as it was, so the plan can be compared with what you did.
+When a session that repeats is skipped once, the date goes in its `except`. When it is moved once, the new day is a session of its own with a `date`. **Going away?** skips a period in all your plans, and you can see and remove skipped dates under **Edit plan**. A session you simply missed changes nothing: the plan stays as it was, so it can be compared with what you did. If you move a missed session to another day, it is planned again there, and the missed one stays.
 
 If you move a session to another day every time, a single skipped date moves with it, while a period stays put. If you move everything after a date and the rhythm of a session changes, such as every third day moved by one, it becomes a new session from then on.
 

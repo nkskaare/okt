@@ -80,23 +80,15 @@ test("from 1.0, changing the spec's file cannot change what was pinned", async (
 test("before 1.0, the diary follows the spec", async () => {
   const { diary, store } = setup();
   const old = (pack: string, exercises: string) => readPack(`pack: ${pack}\nversion: "0.1"\nexercises:\n${exercises}`);
-  await store.addPack(old("core", "  pull_up:\n    bodyweight: 0.9\n    fields: {reps: count, added_load: mass}\n"));
-  await store.addPack(old("running", "  run:\n    fields: {distance: distance, elevation_gain: elevation}\n"));
-  // The user's own packs never change, not even one that states a share.
-  await store.addPack(old("my", "  hill:\n    bodyweight: 0.5\n    fields: {reps: count, elevation_gain: elevation}\n"));
-  await store.addLog({ id: "old", packs: ["my@0.1", "running@0.1", "core@0.1"], createdAt: new Date("2026-12-01T00:00:00Z") });
-  const sets = [{ distance: 5000, elevation_gain: 20 }];
-  const run = (await store.addSession("old", { id: "r", start: "2026-12-30", entries: [{ group: [{ exercise: "running/run", sets }, { exercise: "my/hill", sets: [{ reps: 2, elevation_gain: 20 }] }] }] }))!;
+  await store.addPack(old("core", "  pull_up:\n    fields: {reps: count, added_load: mass}\n"));
+  await store.addPack(old("running", "  run:\n    fields: {distance: distance}\n"));
+  await store.addLog({ id: "old", packs: ["running@0.1", "core@0.1"], createdAt: new Date("2026-12-01T00:00:00Z") });
+  const run = (await store.addSession("old", { id: "r", start: "2026-12-30", entries: [{ exercise: "running/run", sets: [{ distance: 5000, ascent: 20 }] }] }))!;
   const gone = (await store.addSession("old", { id: "gone", start: "2026-12-29", entries: [{ exercise: "running/run", sets: [{ laps: 3 }] }] }))!;
 
   expect((await diary.overview()).changedPacks).toEqual([]);
-  const now = [{ group: [{ exercise: "running/run", sets: [{ distance: 5000, ascent: 20 }] }, { exercise: "my/hill", sets: [{ reps: 2, elevation_gain: 20 }] }] }];
-  expect((await diary.sessions(1))[0]!.session.entries).toEqual(now);
-  const { stored } = await diary.session(run.id);
-  expect(stored.session.entries).toEqual(now);
-  expect((await store.session(run.id))!.session).toEqual(run.session);
-  expect((await diary.replace(run.id, 1, stored.session)).logId).toBe("old");
-  expect((await store.session(run.id))!.session.entries).toEqual(now);
+  expect((await diary.replace(run.id, 1, run.session)).logId).toBe("old");
+  // What no longer fits is pointed out, and can be deleted.
   expect(await diary.misfits()).toEqual([expect.stringMatching(/^gone\..*laps/)]);
   await store.deleteSession(gone.id, 1);
   expect(await diary.misfits()).toEqual([]);
@@ -105,7 +97,7 @@ test("before 1.0, the diary follows the spec", async () => {
   await diary.add({ id: "a", start: "2026-12-30T10:00:00+01:00", entries: [{ exercise: "core/ring_dip", sets: [{ reps: 2 }] }] }, [], 80);
   await diary.add({ id: "b", start: "2026-12-30", sport: "swimming", entries: [{ exercise: "swimming/freestyle", sets: [{ distance: 100, duration: 95, rest: 20 }] }] });
   expect((await diary.analytics({ sports: ["swimming"], period: "4w" }, ZONE)).totals.distance).toBe(100);
-  expect((await diary.analytics({ sports: [], period: "4w" }, ZONE)).totals.load).toBe(2 * 80 + 2 * 80 * 0.5);
+  expect((await diary.analytics({ sports: [], period: "4w" }, ZONE)).totals.load).toBe(2 * 80);
 });
 
 test("the export is valid and complete on its own", async () => {

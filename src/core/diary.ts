@@ -11,7 +11,6 @@ import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
 import type { Slice, View } from "./views.ts";
 import { exportDiary } from "./export.ts";
 import { dateIn } from "./time.ts";
-import { withNewNames, withOwnSchedules } from "./renamed.ts";
 import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
 import { parseAmount } from "./units.ts";
 import { fromYaml, toYaml } from "./yaml.ts";
@@ -68,18 +67,11 @@ export class Diary {
 
   private followsSpec = (pack: FrozenPack) => isPrerelease(pack) && this.shipped.some((p) => p.id === pack.id);
 
-  /** Stored sessions, in the words the packs use now. */
-  private async inNewNames(sessions: StoredSession[]): Promise<StoredSession[]> {
-    const [{ packs }, logs] = await Promise.all([this.allPacks(), this.outside.store.logs()]);
-    const byLog = new Map(logs.map((l) => [l.id, definitionsFor(l.packs, packs)]));
-    return sessions.map((s) => ({ ...s, session: withNewNames(s.session, byLog.get(s.logId)!) }));
-  }
-
   /** What in the diary the spec no longer accepts, after it changed. */
   async misfits(): Promise<string[]> {
     const { packs } = await this.allPacks();
     const sessions = await this.sessions();
-    const plans = (await this.plans()).flatMap(({ plan }) => this.checkPlan(plan, packs).map((p) => `plan ${plan.plan}, ${p.where}: ${p.message}`));
+    const plans = (await this.outside.store.plans()).flatMap(({ plan }) => this.checkPlan(plan, packs).map((p) => `plan ${plan.plan}, ${p.where}: ${p.message}`));
     return [...plans, ...(await this.outside.store.logs()).flatMap((log) => {
       const own = sessions.filter((s) => s.logId === log.id).map((s) => s.session);
       return this.validate(log.packs, packs, { sessions: own }).map((p) => `${p.where.replace(/^sessions\.(\d+)/, (_, i) => own[Number(i)]!.id)}: ${p.message}`);
@@ -130,7 +122,7 @@ export class Diary {
       height: await this.outside.store.height(),
       bodyMass: await this.latestBodyMass(),
       logs: await this.outside.store.logs(),
-      plans: await this.plans(),
+      plans: await this.outside.store.plans(),
       aliases: await this.outside.store.aliases(),
       dimensions: this.outside.spec.dimensions,
       model: this.outside.model?.name ?? null,
@@ -162,7 +154,7 @@ export class Diary {
     const pins = await this.pinsOf(logId, packs);
     const definitions = definitionsFor(pins, packs);
     const aliases = (await store.aliases()).filter((a) => definitions.exercise(a.exercise));
-    const planned = current?.planned ? plannedSession((await this.plans()).map((p) => p.plan), current.planned) : undefined;
+    const planned = current?.planned ? plannedSession((await this.outside.store.plans()).map((p) => p.plan), current.planned) : undefined;
     const context: Context = { said, current, planned, definitions, aliases, timeZone, dimensions: spec.dimensions, today: dateIn(this.now(), timeZone) };
 
     return this.askTwice(Answer, (previous) => model.complete({ system: systemPrompt(context), user: userPrompt(context, previous), schema: answerSchema() }), (answer) => {
@@ -191,16 +183,6 @@ export class Diary {
     return result.draft;
   }
 
-  /** Plans, in the words the packs use now. */
-  private async plans(): Promise<StoredPlan[]> {
-    const { packs } = await this.allPacks();
-    return (await this.outside.store.plans()).map(({ revision, plan: stored }) => {
-      const plan = withOwnSchedules(stored);
-      const definitions = definitionsFor(plan.packs.filter((pin) => packs.some((p) => p.id === pin)), packs);
-      return { revision, plan: plan.sessions ? { ...plan, sessions: plan.sessions.map((s) => withNewNames(s, definitions)) } : plan };
-    });
-  }
-
   private checkPlan(plan: Plan, packs: FrozenPack[]): Problem[] {
     // The validator tells a plan from a log by this.
     if (typeof plan.plan !== "string") return [{ code: "plan", where: "", message: "This is not a plan. A plan starts with its ID, such as: plan: winter_base" }];
@@ -218,7 +200,7 @@ export class Diary {
     const context: PlanContext = {
       said, current, saved, definitions, dimensions: spec.dimensions, pins,
       aliases: (await store.aliases()).filter((a) => definitions.exercise(a.exercise)), today: dateIn(this.now(), timeZone),
-      others: (await this.plans()).map((p) => p.plan).filter((p) => p.plan !== current?.plan),
+      others: (await this.outside.store.plans()).map((p) => p.plan).filter((p) => p.plan !== current?.plan),
       logged: saved ? (await store.sessions(200)).flatMap((s): Logged[] => (s.session.planned ? [{ planned: s.session.planned, date: s.session.start.slice(0, 10), id: s.id }] : [])) : [],
     };
     return this.askTwice<PlanAnswer | ChangeAnswer, PlanDraft>(saved ? ChangeAnswer : PlanAnswer,
@@ -277,7 +259,7 @@ export class Diary {
     return this.outside.transcriber.transcribe(audio, mimeType, [...names, "RPE"].join(", "));
   }
 
-  sessions = async (limit?: number) => this.inNewNames(await this.outside.store.sessions(limit));
+  sessions = (limit?: number) => this.outside.store.sessions(limit);
 
   /** Sums and trends up to and including today in the given time zone. */
   async analytics(slice: Slice, timeZone: string): Promise<Analytics> {
@@ -289,9 +271,8 @@ export class Diary {
 
   /** One session, with what its watch files recorded. */
   async session(id: string): Promise<{ stored: StoredSession; yaml: string; curves: Curve[] }> {
-    const found = await this.outside.store.session(id);
-    if (!found) throw new NotFound("This session no longer exists.");
-    const stored = (await this.inNewNames([found]))[0]!;
+    const stored = await this.outside.store.session(id);
+    if (!stored) throw new NotFound("This session no longer exists.");
     const files = new Set((stored.session.sensors ?? []).flatMap((s) => s.file ?? []));
     const recordings = await Promise.all([...files].map((f) => this.outside.store.recording(recordingIdOf(f))));
     return { stored, yaml: toYaml(stored.session), curves: recordings.filter((r) => r !== null).map((r) => curveOf(r)) };
@@ -468,7 +449,7 @@ export class Diary {
       sessions,
       measurements: await this.outside.store.measurements(),
       recordings,
-      plans: (await this.plans()).map((p) => p.plan),
+      plans: (await this.outside.store.plans()).map((p) => p.plan),
       aliases: await this.outside.store.aliases(),
       packs: packs.map((p) => p.content),
       dimensions: this.outside.spec.dimensions,

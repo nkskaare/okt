@@ -239,7 +239,7 @@ function Exercises({ a, panel, onPanel, overview, x }: { a: Analytics; panel: Pa
 function Progress({ exercise, metric, overview, x }: { exercise: Followed; metric: Metric; overview: Overview; x: DateAxis }) {
   const [pack, id] = exercise.exercise.split("/") as [string, string];
   const definition = overview.latest.find((p) => p.pack === pack)?.exercises?.[id];
-  const share = shareOf(exercise.exercise, definition);
+  const share = shareOf(exercise.exercise);
   const pace = paceIn((definition?.family ?? exercise.exercise).split("/")[0]!);
   const y = useMemo(() => {
     const most = Math.max(...metric.points.map((p) => p.value));

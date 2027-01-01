@@ -13,7 +13,6 @@ import { CHIP, Labelled } from "./Editor.tsx";
 import { useKept } from "./kept.ts";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
-import { withOwnSchedules } from "../src/core/renamed.ts";
 import { blankPlan, Clashes, PlanReview, PlanSessionEditor, whenText, type OpenPlan } from "./PlanEditor.tsx";
 import { exercisesIn, planFacts, today, type Planned } from "./planning.ts";
 import { dimensionName, showSets, title, words } from "./show.ts";
@@ -41,9 +40,7 @@ interface Props {
 export function PlanPage(props: Props) {
   const { overview, logged, definitionsFor, busy, run, onPlan, onDelete } = props;
   const { plans } = overview;
-  const [draft, setOpen] = useKept<OpenPlan | null>("plan-draft", null);
-  // A draft may be from before the format changed.
-  const open = draft && { ...draft, plan: withOwnSchedules(draft.plan) };
+  const [open, setOpen] = useKept<OpenPlan | null>("plan-draft", null);
   const [week, setWeek] = useState(() => mondayOf(today()));
   const [undo, setUndo] = useState<{ before: Plan; revision: number; what: string } | null>(null);
   const [adding, setAdding] = useState(false);

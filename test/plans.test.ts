@@ -3,7 +3,6 @@ import { createApp } from "../src/http.ts";
 import { ChangeAnswer, type PlanAnswer } from "../src/core/draft-plan.ts";
 import { addPlanned, asDone, progress } from "../src/core/planned.ts";
 import { addSession, agenda, asId, changesBetween, changeSession, clashes, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipSession, waiting } from "../src/core/plans.ts";
-import { withOwnSchedules } from "../src/core/renamed.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget } from "../src/core/targets.ts";
 import type { Plan, PlanSession, Session } from "../src/core/types.ts";
 import { toYaml } from "../src/core/yaml.ts";
@@ -163,18 +162,12 @@ test("a block waits until the one before it is over", () => {
   expect(() => addSession(whole, { id: "a" }, null, false)).toThrow("blocks");
 });
 
-test("plans from before sessions had their own schedule still work", async () => {
-  const old = { ...weekly, repeat_every: 7, sessions: [{ id: "strength", days: [1, 4] }, { id: "any" }] } as unknown as Plan;
+test("old forms are not accepted, and the server says what is stored in one", async () => {
+  const old = { ...weekly, repeat_every: 7 } as Plan;
   const { diary, store } = setup();
+  await expect(diary.addPlan(old)).rejects.toThrow("repeat_every");
   await store.addPlan(old);
-  const [{ plan, revision }] = (await diary.overview()).plans as [{ plan: Plan; revision: number }];
-  expect(plan).toEqual({ ...weekly, sessions: [{ id: "strength", days: [1, 4], every: 7 }, { id: "any" }] });
-  expect(await diary.misfits()).toEqual([]);
-  await diary.replacePlan("winter_base", revision, plan);
-  expect((await store.plans())[0]!.plan).not.toHaveProperty("repeat_every");
-  expect(withOwnSchedules(weekly)).toBe(weekly);
-  // The spec rejects it now, so nobody can add a new one.
-  await expect(diary.addPlan({ ...old, plan: "new" })).rejects.toThrow("repeat_every");
+  expect((await diary.misfits()).join()).toContain("plan winter_base");
 });
 
 test("changes are listed", () => {

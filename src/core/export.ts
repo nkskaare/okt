@@ -73,7 +73,7 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
       for (const s of session.sensors ?? []) usedDimensions.add(s.dimension);
       for (const entry of flatEntries(session.entries)) {
         keep("exercises", entry.exercise);
-        const share = shareOf(entry.exercise, definitions.exercise(entry.exercise));
+        const share = shareOf(entry.exercise);
         if (share) shares.set(entry.exercise, share);
         if (entry.sets.some((s) => "rest" in s)) usedDimensions.add("time");
         for (const set of entry.sets) for (const v of Object.values(set)) if (typeof v === "object") keep("scales", v.scale);

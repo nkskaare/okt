@@ -190,7 +190,7 @@ function App() {
           <a className={TAB} href="#logs" aria-current={logs || page === "session" ? "page" : undefined}>Logs</a>
         </nav>
         <div className="flex items-center gap-2">
-          {page !== "record" && <Clock recording={recording} />}
+          {page !== "record" && recording.live && <a className="flex min-h-11 items-center text-ink no-underline" href="#record" title="Back to the session"><Clock recording={recording} /><span className="sr-only">, back to the session</span></a>}
           {/* No room for both on a phone. It is there under Record. */}
           <a className={cx(!!recording.live && page !== "record" && "max-sm:hidden", "grid size-11 place-items-center text-muted aria-[current=page]:text-accent")} href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
         </div>

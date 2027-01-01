@@ -1,5 +1,7 @@
-import type { Dimensions, Exercise, Field, PerformedSet, Sensor, Value } from "../src/core/types.ts";
+import type { Dimensions, Exercise, Field, PerformedSet, PlannedSet, Range, Sensor, Value } from "../src/core/types.ts";
 import { repeatOf, restAfter, sinceLast } from "../src/core/sets.ts";
+import { isRange } from "../src/core/planned.ts";
+import { formatLevels, formatTarget, type Target } from "../src/core/targets.ts";
 import { dimensionOf, formatAmount } from "../src/core/units.ts";
 
 export const words = (id: string) => id.split("/").at(-1)!.replaceAll("_", " ");
@@ -16,12 +18,15 @@ export const fieldOf = (exercise: Exercise | undefined, field: string): Field | 
 /** Fields whose value says enough without the name. */
 const SELF_EXPLAINING = new Set(["load", "duration", "distance", "grade", "result"]);
 
-function describe(field: string, value: Value, exercise: Exercise | undefined, dimensions: Dimensions): string {
+const isLevelRange = (value: Value | Range<number | string>): value is Range<string> => isRange(value) && typeof (value.from ?? value.to) === "string";
+
+function describe(field: string, value: Value | Range<number | string>, exercise: Exercise | undefined, dimensions: Dimensions): string {
   if (field === "side") return value === "both" ? "each side" : String(value);
   const spec = exercise?.fields[field];
-  if (typeof value === "object") return value.level;
+  if (isLevelRange(value)) return formatLevels(value);
+  if (typeof value === "object" && "level" in value) return value.level;
   if (typeof value === "string" || !spec) return String(value);
-  const { text, unit } = formatAmount(value, dimensionOf(spec), typeof spec === "object" ? spec.show_as : undefined, dimensions);
+  const { text, unit } = formatTarget(value as Target, dimensionOf(spec), typeof spec === "object" ? spec.show_as : undefined, dimensions);
   if (dimensionOf(spec) === "count") return `${text} ${words(field)}`;
   const amount = unit ? `${text} ${unit === "per_min" ? "/min" : unit}` : text;
   return SELF_EXPLAINING.has(field) ? amount : `${words(field)} ${amount}`;
@@ -41,10 +46,10 @@ export function unitName(spec: Field | undefined, dimensions: Dimensions): strin
 }
 
 /** Sets as short text, with equal neighbours counted: "2 × 10 reps · 35 kg". */
-export function showSets(sets: PerformedSet[], exercise: Exercise | undefined, dimensions: Dimensions): string[] {
+export function showSets(sets: (PerformedSet | PlannedSet)[], exercise: Exercise | undefined, dimensions: Dimensions): string[] {
   const lines: { text: string; times: number }[] = [];
   for (const set of sets) {
-    const text = Object.entries(repeatOf(set)).map(([f, v]) => describe(f, v, exercise, dimensions)).join(" · ");
+    const text = Object.entries(repeatOf(set as PerformedSet)).map(([f, v]) => describe(f, v, exercise, dimensions)).join(" · ");
     const last = lines.at(-1);
     if (last?.text === text) last.times++;
     else lines.push({ text, times: 1 });
@@ -56,7 +61,11 @@ export function showSets(sets: PerformedSet[], exercise: Exercise | undefined, d
  * "rest 1:30", or "rest 1:30–2:00" if it varied. Where only the times the sets
  * were finished are known, "sets 2:30 apart". Empty if neither is.
  */
-export function showRest(sets: PerformedSet[], dimensions: Dimensions): string {
+export function showRest(sets: (PerformedSet | PlannedSet)[], dimensions: Dimensions): string {
+  const planned = sets.map((s) => s.rest).find(isRange) as Target | undefined;
+  return planned ? `rest ${formatTarget(planned, "time", undefined, dimensions).text}` : showRests(sets as PerformedSet[], dimensions);
+}
+function showRests(sets: PerformedSet[], dimensions: Dimensions): string {
   const range = (seconds: number[]) => [...new Set([Math.min(...seconds), Math.max(...seconds)].map((s) => formatAmount(s, "time", undefined, dimensions).text))].join("–");
   const rests = sets.flatMap((_, i) => restAfter(sets, i) ?? []);
   const apart = sets.flatMap((_, i) => (i > 0 && restAfter(sets, i - 1) === undefined ? sinceLast(sets, i) ?? [] : []));

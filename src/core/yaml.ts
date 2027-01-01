@@ -1,4 +1,13 @@
-import { Document, isScalar, visit } from "yaml";
+import { Document, isScalar, parse, visit } from "yaml";
+
+/** Undefined if it is not YAML. */
+export function fromYaml(text: string): unknown {
+  try {
+    return parse(text);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Write YAML that every parser reads the same way, as the spec demands: all text

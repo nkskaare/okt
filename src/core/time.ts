@@ -22,3 +22,9 @@ export function instantIn(instant: Date, timeZone: string): string {
 }
 
 export const dateIn = (now: Date, timeZone: string) => new Intl.DateTimeFormat("sv-SE", { timeZone }).format(now);
+
+// Dates as YYYY-MM-DD, without a time zone.
+const DAY = 86_400_000;
+export const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+export const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));

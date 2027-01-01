@@ -3,6 +3,7 @@ import { parse } from "yaml";
 import { validate } from "open-exercise-specification";
 import { Conflict, Invalid } from "../src/core/diary.ts";
 import { createApp } from "../src/http.ts";
+import { readPack } from "../src/core/packs.ts";
 import { answer, MY_PACK, say, setup, spec, ZONE } from "./helpers.ts";
 
 const pullUps = (over = {}) => ({ id: "draft", start: "2026-12-30", sport: "strength", entries: [{ exercise: "core/pull_up", sets: [{ reps: 8 }] }], ...over });
@@ -23,7 +24,7 @@ test("body weight said with a session is kept as a reading", async () => {
   const stored = await diary.add(pullUps({ start }), [], 75);
   await diary.replace(stored.id, 1, stored.session, [], 76);
   expect((await store.measurements()).map((m) => m.measurement)).toEqual([{ at: start, dimension: "body_mass", value: 76 }]);
-  expect((await diary.analytics("4w", ZONE)).totals.load).toBe(76 * 8);
+  expect((await diary.analytics({ sports: [], period: "4w" }, ZONE)).totals.load).toBe(76 * 8);
 });
 
 test("nothing invalid is stored", async () => {
@@ -64,15 +65,39 @@ test("a published pack cannot change", async () => {
   await expect(diary.addPack(spec.packs.find((p) => /^pack: core$/m.test(p))!.replace(/^version: .*$/m, 'version: "0.2"'))).rejects.toThrow(/comes with the specification/);
 });
 
-test("changing the spec's file cannot change what was pinned", async () => {
-  const { diary, store } = setup();
+test("from 1.0, changing the spec's file cannot change what was pinned", async () => {
+  const stable = { ...spec, packs: spec.packs.map((p) => p.replace('version: "0.1"', 'version: "1.0"')) };
+  const { diary, store } = setup([], { spec: stable });
   const stored = await diary.add(pullUps());
-  const edited = { ...spec, packs: spec.packs.map((p) => p.replace("until the chin passes it", "a little").replace("reps: count, added_load: mass", "added_load: mass")) };
+  const edited = { ...stable, packs: stable.packs.map((p) => p.replace("until the chin passes it", "a little").replace("reps: count, added_load: mass", "added_load: mass")) };
   const later = setup([], { store, spec: edited }).diary;
-  expect((await later.overview()).changedPacks).toEqual(["core@0.1"]);
+  expect((await later.overview()).changedPacks).toEqual(["core@1.0"]);
   expect(await later.export()).toContain("until the chin passes it");
   await later.replace(stored.id, 1, stored.session);
   expect((await later.add(pullUps())).logId).toBe(stored.logId);
+});
+
+test("before 1.0, the diary follows the spec", async () => {
+  const { diary, store } = setup();
+  const old = (pack: string, exercises: string) => readPack(`pack: ${pack}\nversion: "0.1"\nexercises:\n${exercises}`);
+  await store.addPack(old("core", "  pull_up:\n    fields: {reps: count, added_load: mass}\n"));
+  await store.addPack(old("running", "  run:\n    fields: {distance: distance}\n"));
+  await store.addLog({ id: "old", packs: ["running@0.1", "core@0.1"], createdAt: new Date("2026-12-01T00:00:00Z") });
+  const run = (await store.addSession("old", { id: "r", start: "2026-12-30", entries: [{ exercise: "running/run", sets: [{ distance: 5000, ascent: 20 }] }] }))!;
+  const gone = (await store.addSession("old", { id: "gone", start: "2026-12-29", entries: [{ exercise: "running/run", sets: [{ laps: 3 }] }] }))!;
+
+  expect((await diary.overview()).changedPacks).toEqual([]);
+  expect((await diary.replace(run.id, 1, run.session)).logId).toBe("old");
+  // What no longer fits is pointed out, and can be deleted.
+  expect(await diary.misfits()).toEqual([expect.stringMatching(/^gone\..*laps/)]);
+  await store.deleteSession(gone.id, 1);
+  expect(await diary.misfits()).toEqual([]);
+
+  // Exercises that are new in the same version, and a pack that is new.
+  await diary.add({ id: "a", start: "2026-12-30T10:00:00+01:00", entries: [{ exercise: "core/ring_dip", sets: [{ reps: 2 }] }] }, [], 80);
+  await diary.add({ id: "b", start: "2026-12-30", sport: "swimming", entries: [{ exercise: "swimming/freestyle", sets: [{ distance: 100, duration: 95, rest: 20 }] }] });
+  expect((await diary.analytics({ sports: ["swimming"], period: "4w" }, ZONE)).totals.distance).toBe(100);
+  expect((await diary.analytics({ sports: [], period: "4w" }, ZONE)).totals.load).toBe(2 * 80);
 });
 
 test("the export is valid and complete on its own", async () => {
@@ -104,6 +129,26 @@ test("the export is valid and complete on its own", async () => {
 
 test("an empty diary can be exported", async () => {
   expect(await setup().diary.export()).toContain("Nothing has been logged yet.");
+});
+
+test("HTTP: what Analytics shows", async () => {
+  const { diary } = setup();
+  const app = createApp(diary);
+  await diary.add(pullUps({ start: "2026-12-20", sport: "strength" }));
+  await diary.add(pullUps({ start: "2026-12-21", sport: "climbing" }));
+  const ask = (query: string) => app.request(`/api/analytics?timeZone=${ZONE}&${query}`);
+  const sports = async (query: string) => ((await (await ask(query)).json()) as { sports: { sport: string }[] }).sports.map((s) => s.sport);
+  expect(await sports("period=4w")).toEqual(["climbing", "strength"]);
+  expect(await sports("period=4w&sport=strength&sport=yoga")).toEqual(["strength"]);
+  expect(await sports("from=2026-12-21&to=2026-12-22&bucket=month")).toEqual(["climbing"]);
+  for (const bad of ["", "period=5w", "from=2026-12-22&to=2026-12-21", "from=yesterday", "period=4w&bucket=day"]) expect((await ask(bad)).status).toBe(400);
+
+  const put = (views: unknown) => app.request("/api/views", { method: "PUT", body: JSON.stringify({ views }), headers: { "content-type": "application/json" } });
+  const view = { id: "a", name: "Gym", sports: ["strength"], period: "1y", panels: [{ id: "b", kind: "exercise", exercise: "core/pull_up" }] };
+  expect((await diary.overview()).views).toBeNull();
+  expect((await put([view])).status).toBe(204);
+  for (const bad of [[], [{ ...view, name: " " }], [{ ...view, panels: [{ id: "b", kind: "pie" }] }]]) expect((await put(bad)).status).toBe(400);
+  expect((await diary.overview()).views).toEqual([view]);
 });
 
 test("HTTP", async () => {

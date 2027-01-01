@@ -75,7 +75,7 @@ test("a file alone becomes a session, with only what the watch said", async () =
   expect(draft).toMatchObject({ questions: [], problems: [] });
   expect(draft.session).toEqual({
     id: "draft", start: "2026-12-29T17:30:00+01:00", sport: "running", duration: 1320,
-    entries: [{ exercise: "running/run", sets: [{ distance: 3600, duration: 1200, elevation_gain: 25 }] }],
+    entries: [{ exercise: "running/run", sets: [{ distance: 3600, duration: 1200, ascent: 25 }] }],
     sensors: [
       { dimension: "heart_rate", source: "garmin", file, average: 140, max: 160 },
       { dimension: "power", source: "garmin", file }, { dimension: "speed", source: "garmin", file }, { dimension: "elevation", source: "garmin", file },

@@ -9,6 +9,7 @@ npm run check && npm test
 ## Rules
 
 - **Never copy or fork the spec.** Its validator, types, vocabulary and packs come from the `open-exercise-specification` package. If the format gets in the way, propose a change to the spec instead of working around it here.
+- **The spec is a prerelease.** It adds to and breaks version 0.1 in place, and the app adapts to it. Follow the newest form only. Add nothing for old fields or old data: there is no data of importance yet, and what breaks can be deleted.
 - **No AI in storage.** The AI only makes drafts. `Diary.add` and `Diary.replace` validate everything, whoever made it.
 - **Logs and packs are insert-only.** `DiaryStore` has no way to change them. Do not add one.
 - **Never guess a number.** Something vague becomes a question. What was not said is left out.

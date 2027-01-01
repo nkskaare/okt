@@ -1,7 +1,8 @@
 import { Binary, MongoClient, MongoServerError, ObjectId, type Collection } from "mongodb";
 import type { DiaryStore } from "../core/ports.ts";
 import { recordingFile } from "../core/recordings.ts";
-import type { Alias, FrozenPack, Log, Recording, Session, StoredMeasurement, StoredSession } from "../core/types.ts";
+import type { Alias, FrozenPack, Log, Plan, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "../core/types.ts";
+import type { View } from "../core/views.ts";
 
 type WithoutId<T> = Omit<T, "id">;
 type LogDoc = WithoutId<Log> & { _id: string };
@@ -25,6 +26,16 @@ interface HeightDoc {
   _id: "height";
   metres: number;
 }
+type PlanDoc = StoredPlan & { _id: string };
+interface ViewsDoc {
+  _id: "views";
+  views: View[];
+}
+/** A list, since a sport can have any name and a field cannot. */
+interface SportIconsDoc {
+  _id: "sportIcons";
+  icons: { sport: string; icon: string }[];
+}
 interface AliasDoc extends Alias {
   _id: string;
 }
@@ -47,7 +58,8 @@ export class MongoStore implements DiaryStore {
   /** The files as they came. Apart from the samples, since a document holds at most 16 MB. */
   private readonly fileDocs: Collection<FileDoc>;
   private readonly measurementDocs: Collection<MeasurementDoc>;
-  private readonly settingDocs: Collection<PacksOffDoc | HeightDoc>;
+  private readonly planDocs: Collection<PlanDoc>;
+  private readonly settingDocs: Collection<PacksOffDoc | HeightDoc | ViewsDoc | SportIconsDoc>;
 
   private constructor(client: MongoClient) {
     this.client = client;
@@ -59,6 +71,7 @@ export class MongoStore implements DiaryStore {
     this.recordingDocs = db.collection("recordings");
     this.fileDocs = db.collection("files");
     this.measurementDocs = db.collection("measurements");
+    this.planDocs = db.collection("plans");
     this.settingDocs = db.collection("settings");
   }
 
@@ -96,6 +109,22 @@ export class MongoStore implements DiaryStore {
     else await this.settingDocs.updateOne({ _id: "height" }, { $set: { metres } }, { upsert: true });
   }
 
+  async views() {
+    const doc = await this.settingDocs.findOne({ _id: "views" }) as ViewsDoc | null;
+    return doc?.views ?? null;
+  }
+  async sportIcons() {
+    const doc = await this.settingDocs.findOne({ _id: "sportIcons" }) as SportIconsDoc | null;
+    return Object.fromEntries((doc?.icons ?? []).map(({ sport, icon }) => [sport, icon]));
+  }
+  async setSportIcon(sport: string, icon: string | null) {
+    const others = { $filter: { input: { $ifNull: ["$icons", []] }, cond: { $ne: ["$$this.sport", { $literal: sport }] } } };
+    await this.settingDocs.updateOne({ _id: "sportIcons" }, [{ $set: { icons: { $concatArrays: [others, icon === null ? [] : [{ $literal: { sport, icon } }]] } } }], { upsert: true });
+  }
+  async setViews(views: View[]) {
+    await this.settingDocs.updateOne({ _id: "views" }, { $set: { views } }, { upsert: true });
+  }
+
   async logs() {
     return (await this.logDocs.find().sort({ createdAt: 1 }).toArray()).map(({ _id, ...log }) => ({ id: _id, ...log }));
   }
@@ -131,6 +160,33 @@ export class MongoStore implements DiaryStore {
   }
   async deleteSession(id: string, revision: number) {
     return ObjectId.isValid(id) && (await this.sessionDocs.deleteOne({ _id: new ObjectId(id), revision })).deletedCount === 1;
+  }
+
+  async plans() {
+    return (await this.planDocs.find().sort({ _id: 1 }).toArray()).map(({ _id, ...stored }) => stored);
+  }
+  async addPlan(plan: Plan, at: string) {
+    const stored = { revision: 1, at, plan, versions: [] };
+    try {
+      await this.planDocs.insertOne({ _id: plan.plan, ...stored });
+      return stored;
+    } catch (e) {
+      ignoreDuplicate(e);
+      return null;
+    }
+  }
+  async replacePlan(revision: number, plan: Plan, at: string, message?: string) {
+    // In one step, so no version can be lost.
+    const doc = await this.planDocs.findOneAndUpdate({ _id: plan.plan, revision }, [{ $set: {
+      versions: { $concatArrays: ["$versions", [{ revision: "$revision", at: "$at", message: "$message", plan: "$plan" }]] },
+      revision: revision + 1, at, plan: { $literal: plan }, message: message === undefined ? "$$REMOVE" : { $literal: message },
+    } }], { returnDocument: "after" });
+    if (!doc) return null;
+    const { _id, ...stored } = doc;
+    return stored;
+  }
+  async deletePlan(id: string, revision: number) {
+    return (await this.planDocs.deleteOne({ _id: id, revision })).deletedCount > 0;
   }
 
   async aliases() {

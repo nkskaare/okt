@@ -1,4 +1,5 @@
-import type { Alias, Dimensions, Exercise, FrozenPack, Log, PerformedSet, Problem, Recording, Session, StoredMeasurement, StoredSession } from "./types.ts";
+import type { Alias, Dimensions, Exercise, FrozenPack, Log, PerformedSet, Plan, Problem, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "./types.ts";
+import type { View } from "./views.ts";
 
 // Everything the core needs from outside. Each port has its adapters in
 // src/adapters, and src/main.ts chooses between them.
@@ -14,6 +15,13 @@ export interface DiaryStore {
   /** The person's height in metres. A setting, since the format has no place for it. */
   height(): Promise<number | null>;
   setHeight(metres: number | null): Promise<void>;
+  /** What Analytics shows. Null until something is chosen. */
+  views(): Promise<View[] | null>;
+  setViews(views: View[]): Promise<void>;
+  /** Icons the user chose, by sport. */
+  sportIcons(): Promise<Record<string, string>>;
+  /** Null to forget it. */
+  setSportIcon(sport: string, icon: string | null): Promise<void>;
   logs(): Promise<Log[]>;
   /** Does nothing if the log exists. */
   addLog(log: Log): Promise<void>;
@@ -25,6 +33,14 @@ export interface DiaryStore {
   /** Null if the stored revision is no longer the given one. */
   replaceSession(id: string, revision: number, session: Session): Promise<StoredSession | null>;
   deleteSession(id: string, revision: number): Promise<boolean>;
+  /** By ID. */
+  plans(): Promise<StoredPlan[]>;
+  /** Null if the ID is taken. */
+  addPlan(plan: Plan, at: string): Promise<StoredPlan | null>;
+  /** Keeps the one before among the versions. Null if the stored revision is no longer the given one. */
+  replacePlan(revision: number, plan: Plan, at: string, message?: string): Promise<StoredPlan | null>;
+  /** With all its versions. */
+  deletePlan(id: string, revision: number): Promise<boolean>;
   aliases(): Promise<Alias[]>;
   putAlias(alias: Alias): Promise<void>;
   deleteAlias(name: string): Promise<void>;
@@ -47,8 +63,8 @@ export interface Specification {
   dimensions: Dimensions;
   /** YAML text of every published pack version. */
   packs: string[];
-  /** Kilograms lifted in one set, by the spec's formula. Null if it is not known. */
-  loadOf(exercise: Exercise, set: PerformedSet, bodyMass: number | null): number | null;
+  /** Kilograms lifted in one set, by the spec's formula. `bodyweight` is the share of body weight. Null if it is not known. */
+  loadOf(exercise: Exercise, set: PerformedSet, from: { bodyweight?: number; bodyMass: number | null }): number | null;
   /** Check one YAML file, looking up definitions in the given packs. */
   validate(yaml: string, packs: string[]): Problem[];
 }

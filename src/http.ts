@@ -5,7 +5,8 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { Conflict, Invalid, NotAvailable, NotFound, type Diary } from "./core/diary.ts";
 import { ServiceError, UnreadableFile } from "./core/ports.ts";
-import type { Session } from "./core/types.ts";
+import type { Plan, Session } from "./core/types.ts";
+import { Bucket, Period, Range, Views } from "./core/views.ts";
 
 // Only the outline. The spec's validator checks what is inside a session.
 const session = z.looseObject({ id: z.string(), start: z.string() }).transform((s) => s as unknown as Session);
@@ -25,6 +26,8 @@ const Interpret = z.object({
   current: session.optional(),
   logId: z.string().optional(),
 });
+
+const plan = z.looseObject({ plan: z.string(), packs: z.array(z.string()), sessions: z.array(z.looseObject({ id: z.string() })).optional(), blocks: z.array(z.string()).optional() }).transform((p) => p as unknown as Plan);
 
 const Readings = z.object({
   measurements: z.array(z.strictObject({ at: z.string(), dimension: z.string(), value: z.number(), unit: z.string().optional(), source: z.string().optional() })).min(1).max(1000),
@@ -48,10 +51,12 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
 
   app.get("/api/overview", async (c) => c.json(await diary.overview()));
   app.get("/api/sessions", async (c) => c.json(await diary.sessions(limit(100).parse(c.req.query("limit")))));
+  app.get("/api/calendar", async (c) => c.json(await diary.briefs()));
   app.get("/api/sessions/:id", async (c) => c.json(await diary.session(c.req.param("id"))));
   app.get("/api/analytics", async (c) => {
-    const query = z.object({ period: z.enum(["4w", "13w", "1y", "all"]), timeZone }).parse(c.req.query());
-    return c.json(await diary.analytics(query.period, query.timeZone));
+    const { from, to, ...query } = c.req.query();
+    const asked = z.object({ period: z.union([Period, Range]), bucket: Bucket.optional(), timeZone }).parse({ ...query, ...(from && { period: { from, to } }) });
+    return c.json(await diary.analytics({ period: asked.period, bucket: asked.bucket, sports: c.req.queries("sport") ?? [] }, asked.timeZone));
   });
   app.post("/api/interpret", async (c) => {
     const { said, timeZone, current, logId } = Interpret.parse(await c.req.json());
@@ -77,6 +82,21 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
     const { timeZone, current, logId } = Interpret.omit({ said: true }).parse(await c.req.json());
     return c.json(await diary.draftFromRecording(c.req.param("id"), timeZone, current, logId));
   });
+  app.post("/api/plans/interpret", async (c) => {
+    const { said, timeZone, current, saved } = Interpret.pick({ said: true, timeZone: true }).extend({ current: plan.optional(), saved: z.boolean().default(false) }).parse(await c.req.json());
+    return c.json(await diary.interpretPlan(said, timeZone, current, saved));
+  });
+  app.post("/api/plans/read", async (c) => c.json(await diary.readPlan(z.object({ yaml: z.string().max(1_000_000) }).parse(await c.req.json()).yaml)));
+  app.post("/api/plans", async (c) => c.json(await diary.addPlan(z.object({ plan }).parse(await c.req.json()).plan), 201));
+  app.put("/api/plans/:id", async (c) => {
+    const body = z.object({ plan, revision, message: z.string().trim().min(1).max(500).optional() }).parse(await c.req.json());
+    return c.json(await diary.replacePlan(c.req.param("id"), body.revision, body.plan, body.message));
+  });
+  app.get("/api/plans/:id/versions", async (c) => c.json(await diary.planVersions(c.req.param("id"))));
+  app.delete("/api/plans/:id", async (c) => {
+    await diary.deletePlan(c.req.param("id"), revision.parse(c.req.query("revision")));
+    return c.body(null, 204);
+  });
   app.get("/api/measurements", async (c) => c.json(await diary.measurements(limit(100).parse(c.req.query("limit")))));
   app.post("/api/measurements", async (c) => c.json(await diary.addMeasurements(Readings.parse(await c.req.json()).measurements), 201));
   app.delete("/api/measurements/:id", async (c) => {
@@ -97,6 +117,15 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   });
   app.put("/api/height", async (c) => {
     await diary.setHeight(z.object({ height: z.number().nullable() }).parse(await c.req.json()).height);
+    return c.body(null, 204);
+  });
+  app.put("/api/sport-icons", async (c) => {
+    const { sport, icon } = z.object({ sport: z.string().min(1).max(200), icon: z.string().regex(/^[a-z0-9-]{1,50}$/).nullable() }).parse(await c.req.json());
+    await diary.setSportIcon(sport, icon);
+    return c.body(null, 204);
+  });
+  app.put("/api/views", async (c) => {
+    await diary.setViews(z.object({ views: Views }).parse(await c.req.json()).views);
     return c.body(null, 204);
   });
   app.get("/api/export", async (c) => {

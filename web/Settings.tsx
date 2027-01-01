@@ -3,10 +3,12 @@ import { ChevronRight, FileUp } from "lucide-react";
 import type { Pack } from "../src/core/types.ts";
 import { instantIn } from "../src/core/time.ts";
 import { api, timeZone, type Overview } from "./api.ts";
-import { sportName } from "./sports.ts";
+import { NamedIcon, SportIcon } from "./SportIcon.tsx";
+import { iconOf, packName, SPORT_ICONS, sportId, sportName } from "./sports.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
 import { showDay, title, words } from "./show.ts";
 import { ThemePicker } from "./ThemePicker.tsx";
+import { canAddToHomeScreen } from "./installed.ts";
 import type { Run } from "./Logs.tsx";
 import { canListen } from "./voice.ts";
 import { cx, fields, hint, notice, page, primary, quiet, section } from "./ui.ts";
@@ -15,6 +17,8 @@ interface Props {
   overview: Overview;
   busy: string;
   run: Run;
+  /** The sport of every session. */
+  logged: string[];
   reload(): Promise<void>;
 }
 
@@ -23,7 +27,14 @@ export function Settings(props: Props) {
   return (
     <main className={cx(page, "grid max-w-184 grid-cols-1 gap-8")}>
       <h1>Settings</h1>
+      {canAddToHomeScreen && (
+        <section className={section}>
+          <h2>Use it as an app</h2>
+          <p className={hint}>Tap Share in the browser, then <strong>Add to Home Screen</strong>. Save a session you are recording first, since the app does not get what is only kept in this browser.</p>
+        </section>
+      )}
       <You {...props} />
+      <Sports {...props} />
       <Packs {...props} />
       <OwnPack key={overview.ownPack} {...props} />
       <section className={section}>
@@ -62,8 +73,6 @@ function SpeechStatus() {
   );
 }
 
-const packName = (pack: string) => (pack === "my" ? "Your own" : pack === "core" ? "Strength" : sportName(pack));
-
 function You({ overview: { height, bodyMass, dimensions }, busy, run, reload }: Props) {
   const [tall, setTall] = useState(height ?? undefined);
   const [weight, setWeight] = useState(bodyMass?.value);
@@ -82,6 +91,36 @@ function You({ overview: { height, bodyMass, dimensions }, busy, run, reload }: 
         <button className={newHeight || newWeight ? primary : undefined} disabled={!!busy || !(newHeight || newWeight) || typeof tall === "string" || typeof weight === "string"}>Save</button>
       </form>
       <p className={hint}>{bodyMass && `Weighed ${showDay(bodyMass.at.slice(0, 10))}. `}New sessions use your weight for exercises such as pull-ups. Each new weight is kept with its date, so earlier sessions do not change.</p>
+    </section>
+  );
+}
+
+/** Every sport in the logs and plans, each with its icon. */
+function Sports({ overview, logged, busy, run, reload }: Props) {
+  const [open, setOpen] = useState<string | null>(null);
+  const chosen = overview.sportIcons;
+  const planned = overview.plans.flatMap((p) => p.plan.sessions?.flatMap((s) => s.sport ?? []) ?? []);
+  const sports = [...new Set([...logged, ...planned].map(sportId).filter(Boolean).concat(Object.keys(chosen)))].sort((a, b) => sportName(a).localeCompare(sportName(b)));
+  const choose = (sport: string, icon: string | null) => void run("Saving", async () => { await api.setSportIcon(sport, icon); await reload(); });
+  return (
+    <section className={section}>
+      <h2>Sports</h2>
+      <p className={hint}>{sports.length ? "From your sessions and plans. Each gets an icon from its name. Choose another if it does not fit." : "The sports you log or plan are shown here, and you can choose their icons."}</p>
+      <ul>{sports.map((sport) => (
+        <li key={sport} className="border-b border-line">
+          <button className="flex min-h-12 w-full items-center gap-3 border-transparent bg-transparent px-0 text-left" aria-expanded={open === sport} onClick={() => setOpen(open === sport ? null : sport)}><SportIcon sport={sport} size={22} />{sportName(sport)}</button>
+          {open === sport && (
+            <div className="grid gap-2 pb-4">
+              <div role="radiogroup" aria-label={`Icon for ${sportName(sport)}`} className="flex flex-wrap gap-1">{SPORT_ICONS.map((icon) => {
+                const on = iconOf(sport, chosen) === icon;
+                return <button key={icon} type="button" role="radio" aria-checked={on} aria-label={words(icon.replaceAll("-", "_"))} title={words(icon.replaceAll("-", "_"))} disabled={!!busy} onClick={() => !on && choose(sport, icon)}
+                  className={cx("grid size-11 place-items-center p-0", on ? "border-accent bg-accent text-on-accent" : "border-transparent bg-transparent")}><NamedIcon name={icon} size={22} /></button>;
+              })}</div>
+              {Object.hasOwn(chosen, sport) && <button className={cx(quiet, "justify-self-start px-0")} disabled={!!busy} onClick={() => choose(sport, null)}>Use the automatic one</button>}
+            </div>
+          )}
+        </li>
+      ))}</ul>
     </section>
   );
 }

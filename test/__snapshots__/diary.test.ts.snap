@@ -22,12 +22,12 @@ The person wants insight into their training and tips for progressing.
 - **Entries** hold one exercise and its sets, one item per set. A \`group\` is a superset or circuit. The tag \`warmup\` marks a warm-up.
 - **\`effort\`** is how hard the whole session felt, from 1 to 5. It is a feeling, so keep it apart from heart rate.
 - **\`rest\`** is the pause after a set, in seconds. **\`end\`** is when a set was finished, and is only there for sets logged as they were done. Where \`rest\` is missing, it is the next set's \`end\` minus its \`duration\`, minus this set's \`end\`.
-- **\`planned\`** names the planned session it was. The plan is not in this file.
+- **\`planned\`** names the planned session it was, as plan/session. The plan is not in this file.
 - **\`heard\`** is what the entry was made from.
 - **\`side: both\`** means the numbers apply to each side.
 - **\`sensors\`** hold what a watch measured over the session.
 - **Exercises** such as \`core/pull_up\` are defined under Definitions, in the pack before the slash. \`packs\` says which version of each pack a log uses, so the same ID can have more fields in one log than in another.
-- **Load** of an exercise with \`bodyweight\` is \`body_mass * bodyweight + added_load\`, with the latest \`body_mass\` under \`measurements\` at or before the session. Without one the load is unknown. For other exercises it is \`load\`.
+- **Load** is \`load\`. For exercises that lift the body it is \`body_mass * share + added_load\`, with the latest \`body_mass\` under \`measurements\` at or before the session. Without one it is unknown. The shares are estimates: \`climbing/finger_pull_up\` 1, \`core/pull_up\` 1.
 - **Levels** such as grades are only ordered: they have no size, and differences between them mean nothing. A scale's \`levels\` run from easiest to hardest, and \`roughly\` gives the matching range on another scale.
 - **Several logs** are one history. A new one starts when a pack gets a new version.
 
@@ -49,7 +49,7 @@ Average pace is total time divided by total distance, not the average of paces.
 
 \`\`\`\`yaml
 version: "0.1"
-packs: ["my@0.1", "climbing@0.1", "football@0.1", "running@0.1", "x_country_skiing@0.1", "core@0.1"]
+packs: ["my@0.1", "alpine_skiing@0.1", "climbing@0.1", "football@0.1", "running@0.1", "swimming@0.1", "x_country_skiing@0.1", "core@0.1"]
 aliases: {"no": core/pull_up}
 sessions:
   - id: "2026-12-29-climbing"
@@ -79,7 +79,7 @@ sessions:
 
 \`\`\`yaml
 version: "0.1"
-packs: ["my@0.2", "climbing@0.1", "football@0.1", "running@0.1", "x_country_skiing@0.1", "core@0.1"]
+packs: ["my@0.2", "alpine_skiing@0.1", "climbing@0.1", "football@0.1", "running@0.1", "swimming@0.1", "x_country_skiing@0.1", "core@0.1"]
 aliases: {"no": core/pull_up}
 sessions:
   - id: "2026-12-31-strength"
@@ -105,7 +105,6 @@ exercises:
       words: ["finger pull-up"]
       in: ["climbing"]
     family: core/pull_up
-    bodyweight: 1
     fields:
       reps: "count"
       added_load: "mass"
@@ -143,7 +142,6 @@ exercises:
     description: "Hang from a bar and pull until the chin passes it."
     say:
       words: ["pull-up", "hang-up"]
-    bodyweight: 1
     fields: {reps: "count", added_load: "mass"}
     trains:
       primary: ["lats"]

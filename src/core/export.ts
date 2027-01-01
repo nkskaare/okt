@@ -1,6 +1,9 @@
-import type { Alias, Dimensions, Log, Pack, Recording, StoredMeasurement, StoredSession } from "./types.ts";
+import type { Alias, Dimensions, Log, Pack, Plan, Recording, StoredMeasurement, StoredSession } from "./types.ts";
 import { Definitions } from "./definitions.ts";
 import { intervalTable, recordingFile } from "./recordings.ts";
+import { shareOf } from "./load.ts";
+import { flatPlanned } from "./planned.ts";
+import { sessionsOf } from "./plans.ts";
 import { flatEntries } from "./sets.ts";
 import { dimensionOf } from "./units.ts";
 import { toYaml } from "./yaml.ts";
@@ -14,6 +17,7 @@ interface Input {
   measurements: StoredMeasurement[];
   recordings: Recording[];
   aliases: Alias[];
+  plans: Plan[];
   packs: Pack[];
   dimensions: Dimensions;
   /** Metres. */
@@ -25,19 +29,16 @@ interface Input {
  * The whole diary as one Markdown file: how to read it, the logs, and only the
  * definitions they use. It holds facts and nothing calculated.
  */
-export function exportDiary({ specVersion, logs, sessions, measurements, recordings, aliases, packs, dimensions, height, now }: Input): string {
+export function exportDiary({ specVersion, logs, sessions, measurements, recordings, aliases, plans, packs, dimensions, height, now }: Input): string {
   const usedDimensions = new Set<string>();
   const usedPacks = new Map<string, Pack>();
+  /** Of body weight, by exercise. */
+  const shares = new Map<string, number>();
   const logBlocks: string[] = [];
 
-  for (const log of logs) {
-    const own = sessions.filter((s) => s.logId === log.id).map((s) => s.session).reverse();
-    const readings = measurements.filter((m) => m.logId === log.id).map((m) => m.measurement).reverse();
-    if (!own.length && !readings.length) continue;
-    for (const m of readings) usedDimensions.add(m.dimension);
-    const pinned = log.packs.map((pin) => packs.find((p) => `${p.pack}@${p.version}` === pin)!);
-    const definitions = new Definitions(pinned);
-
+  /** Notes which definitions are used, among those of the pinned packs. */
+  const keeper = (pins: string[]) => {
+    const pinned = pins.flatMap((pin) => packs.find((p) => `${p.pack}@${p.version}` === pin) ?? []);
     const keep = (section: "exercises" | "scales", id: string) => {
       const [name, item] = id.split("/") as [string, string];
       const pack = pinned.find((p) => p.pack === name);
@@ -56,6 +57,15 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
         }
       } else if (definition.roughly) keep("scales", definition.roughly.scale);
     };
+    return { definitions: new Definitions(pinned), keep };
+  };
+
+  for (const log of logs) {
+    const own = sessions.filter((s) => s.logId === log.id).map((s) => s.session).reverse();
+    const readings = measurements.filter((m) => m.logId === log.id).map((m) => m.measurement).reverse();
+    if (!own.length && !readings.length) continue;
+    for (const m of readings) usedDimensions.add(m.dimension);
+    const { definitions, keep } = keeper(log.packs);
 
     for (const session of own) {
       if (session.duration !== undefined) usedDimensions.add("time");
@@ -63,6 +73,8 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
       for (const s of session.sensors ?? []) usedDimensions.add(s.dimension);
       for (const entry of flatEntries(session.entries)) {
         keep("exercises", entry.exercise);
+        const share = shareOf(entry.exercise);
+        if (share) shares.set(entry.exercise, share);
         if (entry.sets.some((s) => "rest" in s)) usedDimensions.add("time");
         for (const set of entry.sets) for (const v of Object.values(set)) if (typeof v === "object") keep("scales", v.scale);
       }
@@ -76,6 +88,26 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
       ...(readings.length && { measurements: readings }),
       ...(own.length && { sessions: own }),
     }));
+  }
+
+  for (const plan of plans) {
+    const { keep } = keeper(plan.packs);
+    for (const goal of plan.goals ?? []) {
+      if (goal.exercise === undefined) {
+        usedDimensions.add(goal.dimension);
+        continue;
+      }
+      keep("exercises", goal.exercise);
+      for (const v of Object.values(goal.target)) if (typeof v === "object" && v.scale) keep("scales", v.scale);
+    }
+    for (const s of sessionsOf(plan)) {
+      if (s.duration !== undefined) usedDimensions.add("time");
+      if (s.effort !== undefined) usedDimensions.add("effort");
+      for (const { entry } of flatPlanned(s.entries)) {
+        keep("exercises", entry.exercise);
+        for (const set of entry.sets) for (const v of Object.values(set)) if (typeof v === "object" && v.scale) keep("scales", v.scale);
+      }
+    }
   }
 
   const days = sessions.map((s) => s.session.start.slice(0, 10)).sort();
@@ -106,12 +138,12 @@ ${height === null ? "" : `- The person is ${Math.round(height * 1000) / 10} cm t
 - **Entries** hold one exercise and its sets, one item per set. A \`group\` is a superset or circuit. The tag \`warmup\` marks a warm-up.
 - **\`effort\`** is how hard the whole session felt, from 1 to 5. It is a feeling, so keep it apart from heart rate.
 - **\`rest\`** is the pause after a set, in seconds. **\`end\`** is when a set was finished, and is only there for sets logged as they were done. Where \`rest\` is missing, it is the next set's \`end\` minus its \`duration\`, minus this set's \`end\`.
-- **\`planned\`** names the planned session it was. The plan is not in this file.
+- **\`planned\`** names the planned session it was, as plan/session. ${plans.length ? "It is under Plans, unless the plan was changed or deleted since" : "The plan is not in this file"}.
 - **\`heard\`** is what the entry was made from.
 - **\`side: both\`** means the numbers apply to each side.
 - **\`sensors\`** hold what a watch measured over the session.${recordings.length ? " \`average\` and \`max\` are the watch's own. A \`file\` is found under Recordings." : ""}${measurements.length ? "\n- **\`measurements\`** are single readings outside sessions, such as in the morning." : ""}
 - **Exercises** such as \`core/pull_up\` are defined under Definitions, in the pack before the slash. \`packs\` says which version of each pack a log uses, so the same ID can have more fields in one log than in another.
-- **Load** of an exercise with \`bodyweight\` is \`body_mass * bodyweight + added_load\`, with the latest \`body_mass\` under \`measurements\` at or before the session. Without one the load is unknown. For other exercises it is \`load\`.
+- **Load** is \`load\`.${shares.size ? ` For exercises that lift the body it is \`body_mass * share + added_load\`, with the latest \`body_mass\` under \`measurements\` at or before the session. Without one it is unknown. The shares are estimates: ${[...shares].map(([id, share]) => `\`${id}\` ${share}`).join(", ")}.` : ""}
 - **Levels** such as grades are only ordered: they have no size, and differences between them mean nothing. A scale's \`levels\` run from easiest to hardest, and \`roughly\` gives the matching range on another scale.
 ${logBlocks.length > 1 ? "- **Several logs** are one history. A new one starts when a pack gets a new version.\n" : ""}
 Values are always in these units, whatever \`show_as\` says:
@@ -126,13 +158,19 @@ Average pace is total time divided by total distance, not the average of paces.
 
 ${logBlocks.map(fence).join("\n\n") || "Nothing has been logged yet."}
 
-${recordings.length ? `## Recordings
+${plans.length ? `## Plans
+
+What the person means to do, as it is now. Earlier versions are not here, so days that are over may have been planned in another way. It is not what they did. Day 1 is \`start\`, and \`end\` is the last day, as a day number or a date. Without \`end\` the plan goes on. Each session has its own schedule: \`weekdays\` is every week, \`days\` is once on each of those days, with \`every\` also each time that many days later, and \`date\` is once. \`except\` lists dates a repeating session is skipped, known beforehand, where a range includes both ends. Sessions without any of these are done in turn. Plans may overlap. \`blocks\` are other plans, done in order. \`goals\` are what the person wants to reach. \`from\` and \`to\` are a range, both included, and one of them alone is at least or at most.
+
+${plans.map((p) => fence(toYaml(p))).join("\n\n")}
+
+` : ""}${recordings.length ? `## Recordings
 
 ${recordings.map(showRecording).join("\n\n")}
 
 ` : ""}## Definitions
 
-Only what the logs above use, so a pack that is listed but never used is not here. \`fields\` gives the dimension of each value. \`trains\` lists the body parts an exercise works, and \`family\` the exercise it is a variant of.
+Only what the logs${plans.length ? " and plans" : ""} above use, so a pack that is listed but never used is not here. \`fields\` gives the dimension of each value. \`trains\` lists the body parts an exercise works, and \`family\` the exercise it is a variant of.
 
 ${[...usedPacks.values()].map((p) => fence(toYaml(p))).join("\n\n") || "None."}
 `;

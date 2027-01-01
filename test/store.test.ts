@@ -57,6 +57,27 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.height()).toBeNull();
   });
 
+  test("icons for sports", async () => {
+    const store = await open();
+    expect(await store.sportIcons()).toEqual({});
+    await store.setSportIcon("$a.b", "trophy");
+    await store.setSportIcon("climbing", "mountain");
+    await store.setSportIcon("climbing", "route");
+    expect(await store.sportIcons()).toEqual({ "$a.b": "trophy", climbing: "route" });
+    await store.setSportIcon("$a.b", null);
+    expect(await store.sportIcons()).toEqual({ climbing: "route" });
+  });
+
+  test("views", async () => {
+    const store = await open();
+    expect(await store.views()).toBeNull();
+    const view = { id: "a", name: "Skiing", sports: ["alpine_skiing"], period: { from: "2026-11-01" }, panels: [{ id: "b", kind: "body" as const, measure: "load" as const }] };
+    await store.setViews([{ ...view, name: "Other" }, view]);
+    await store.setViews([view]);
+    expect(await store.views()).toEqual([view]);
+    expect(await store.height()).toBeNull();
+  });
+
   test("sessions", async () => {
     const store = await open();
     const session = { id: "a", start: "2026-12-29", entries: [{ exercise: "x/y", sets: [{ grade: { scale: "x/s", level: "5.10a" } }] }] };
@@ -79,6 +100,25 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.deleteSession(a.id, 2)).toBe(true);
     expect(await store.session(a.id)).toBeNull();
     expect(await store.session("nonsense")).toBeNull();
+  });
+
+  test("plans, with every version", async () => {
+    const store = await open();
+    const plan = { plan: "winter", version: "0.1" as const, packs: ["core@0.1"], description: "$at", sessions: [{ id: "a", days: [1, 3] }] };
+    const [first, second, third] = ["2026-12-28T10:00:00.000Z", "2026-12-29T10:00:00.000Z", "2026-12-30T10:00:00.000Z"] as const;
+    const one = { revision: 1, at: first, plan };
+    expect(await store.addPlan(plan, first)).toEqual({ ...one, versions: [] });
+    expect(await store.addPlan({ ...plan, start: "2026-12-28" }, second)).toBeNull();
+    const two = { revision: 2, at: second, message: "$at", plan: { ...plan, start: "2026-12-28" } };
+    expect(await store.replacePlan(1, two.plan, second, "$at")).toEqual({ ...two, versions: [one] });
+    expect(await store.replacePlan(1, plan, third)).toBeNull();
+    // What is gone from the plan is gone, and nothing in it is read as a command.
+    expect(await store.replacePlan(2, plan, third)).toEqual({ revision: 3, at: third, plan, versions: [one, two] });
+    await store.addPlan({ ...plan, plan: "autumn" }, first);
+    expect((await store.plans()).map((p) => [p.plan.plan, p.versions.length])).toEqual([["autumn", 0], ["winter", 2]]);
+    expect(await store.deletePlan("winter", 1)).toBe(false);
+    expect(await store.deletePlan("winter", 3)).toBe(true);
+    expect(await store.plans()).toHaveLength(1);
   });
 
   test("aliases that sound the same are one", async () => {

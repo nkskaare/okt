@@ -46,6 +46,8 @@ const { model, changedPacks } = await diary.overview();
 if (changedPacks.length) {
   console.warn(`These packs changed after a log pinned them, so the pinned copies are used: ${changedPacks.join(", ")}`);
 }
+const misfits = await diary.misfits();
+if (misfits.length) console.warn(`The spec no longer accepts these. They may be shown and counted wrong. Delete them or log them again:\n${misfits.join("\n")}`);
 
 const server = serve({ fetch: createApp(diary, { password: env.OKT_PASSWORD, webRoot: "dist" }).fetch, port: env.PORT }, () =>
   console.log(`Økt is running on port ${env.PORT}, with ${model ?? "no AI model"}`));

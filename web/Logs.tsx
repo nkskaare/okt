@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import type { StoredMeasurement, StoredSession } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { api, type Overview } from "./api.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
 import { dimensionName, showDay } from "./show.ts";
 import { Entries, Facts } from "./Summary.tsx";
 import { IconButton } from "./IconButton.tsx";
+import { installedOnIos } from "./installed.ts";
 import { sportName } from "./sports.ts";
 import { cx, fields, heading, notice, page, quiet } from "./ui.ts";
 
@@ -21,7 +23,7 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit, onReading }: 
   useEffect(() => void run("Loading", reload), [run, reload]);
   return (
     <main className={cx(page, "max-w-184")}>
-      <div className={heading}><h1>Logs</h1><a href="/api/export" download>Export for an AI</a></div>
+      <div className={heading}><h1>Logs</h1><Export run={run} /></div>
       {overview.changedPacks.length > 0 && (
         <p className={notice}>The spec changed {overview.changedPacks.join(", ")} after you logged with it. Your diary keeps using the version it was logged with.</p>
       )}
@@ -36,6 +38,25 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit, onReading }: 
       <Readings overview={overview} busy={busy} run={run} onChanged={onReading} />
     </main>
   );
+}
+
+/** An app on the iPhone's Home Screen can show a download without a way back or a way to save it, so there it is shared instead. */
+function Export({ run }: { run: Run }) {
+  const [file, setFile] = useState<File | null>(null);
+  const share = () => run("Exporting", async () => {
+    const files = [file ?? await api.exported()];
+    try {
+      await navigator.share({ files });
+      setFile(null);
+    } catch (e) {
+      const { name } = e as Error;
+      // Sharing must follow soon after a tap, and making the file took too long.
+      if (name === "NotAllowedError") setFile(files[0]!);
+      else if (name !== "AbortError") throw e;
+    }
+  });
+  return installedOnIos ? <button className={quiet} onClick={() => void share()}>{file ? "Ready. Tap to share" : "Export for an AI"}</button>
+    : <a href="/api/export" download>Export for an AI</a>;
 }
 
 /** What people measure outside a session. The server accepts any numeric dimension. */
@@ -62,8 +83,8 @@ function Readings({ overview: { dimensions }, busy, run, onChanged }: { overview
         <button disabled={busy || typeof value !== "number"}>Add reading</button>
       </form>
       <ul>{readings.map(({ id, measurement: m }) => (
-        <li key={id}>{name(m.dimension)} <strong>{m.value} {Object.keys(dimensions[m.dimension]?.units ?? {})[0]}</strong>, {new Date(m.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-          {" "}<button className={quiet} disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteMeasurement(id); await Promise.all([reload(), onChanged()]); })}>Delete</button></li>
+        <li key={id} className="flex items-center justify-between gap-3"><span>{name(m.dimension)} <strong>{m.value} {Object.keys(dimensions[m.dimension]?.units ?? {})[0]}</strong>, {new Date(m.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span>
+          <IconButton icon={Trash2} size={18} className="text-muted" label={`Delete ${name(m.dimension)}`} disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteMeasurement(id); await Promise.all([reload(), onChanged()]); })} /></li>
       ))}</ul>
     </details>
   );
@@ -77,7 +98,7 @@ export function SessionCard({ stored, definitions, overview, busy, onEdit, onDel
   return (
     <article className="border-t border-line py-4">
       <header className={heading}>
-        <div><h2><a href={`#session/${stored.id}`}>{session.sport ? sportName(session.sport) : "Session"}</a></h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
+        <div><h2 className="flex items-center gap-2"><SportIcon sport={session.sport} size={22} /><a href={`#session/${stored.id}`}>{session.sport ? sportName(session.sport) : "Session"}</a></h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
         <div className="whitespace-nowrap text-muted"><IconButton icon={Pencil} size={18} label="Edit" disabled={busy} onClick={onEdit} /><IconButton icon={Trash2} size={18} label="Delete" disabled={busy} onClick={onDelete} /></div>
       </header>
       <Facts session={session} dimensions={dimensions} />

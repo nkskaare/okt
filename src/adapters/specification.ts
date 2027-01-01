@@ -1,7 +1,7 @@
 import { loadOf, packs, validate, vocabulary } from "open-exercise-specification";
 import type { Specification } from "../core/ports.ts";
 
-/** The spec's own validator, vocabulary and packs, at the commit pinned in package.json. */
+/** The spec's own validator, vocabulary and packs, at the commit in package-lock.json. */
 export const openExerciseSpecification = (): Specification => ({
   dimensions: vocabulary.dimensions,
   packs: Object.values(packs),

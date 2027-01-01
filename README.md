@@ -17,7 +17,9 @@ Status: early prototype.
 5. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
 6. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.
 
-A session that is already over can be described in one go, read from a watch file or filled in by hand. Everything also works without any AI.
+With a plan, **Record** shows what is on it today, and starts it with one tap. See [Plans](#plans).
+
+A session that is already over can be described in one go, read from a watch file or filled in by hand. Exercises are found while you type, by name or by what they are, such as "barbell". Everything also works without any AI.
 
 A session going on is kept in the browser, so it survives closing the page, but not clearing the browser's data. It reaches the server when you save it.
 
@@ -50,7 +52,7 @@ Open http://localhost:3000.
 | Any service with an OpenAI-style API | `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | That service |
 | None | `LLM_PROVIDER=none` | Nowhere |
 
-The AI is sent what you type, the packs and your remembered names. When you correct a session, it is sent that session too. It is never sent the rest of your diary.
+The AI is sent what you type, the packs and your remembered names. When you correct a session, it is sent that session too, and what the plan said if it was planned. When you change a plan, it is sent the plan, which of its sessions are done, and when the sessions of your other plans are. It is never sent the rest of your diary.
 
 For a local model, start the bundled Ollama and download a model once:
 
@@ -88,6 +90,30 @@ This is [Speaches](https://github.com/speaches-ai/speaches) running OpenAI's ope
 Any other server with an OpenAI-style `/audio/transcriptions` works too.
 
 Keyboard dictation and tools such as Wispr Flow type straight into the text box, so they need none of this.
+
+### Plans
+
+**Plan** shows your week. There are three ways to add a plan, and all end in a form to check before it is saved:
+
+- **Describe or paste.** Say what you do each week, paste a plan from anywhere, or ask the AI for one. It keeps ranges such as 6–8 reps. Numbers that are not in your words are listed.
+- **By hand.** Choose sessions, days and exercises. A target can be `8`, `8-12`, `8+` or `<=8`.
+- **OES file.** A plan in the specification's own format, such as one another AI wrote.
+
+**Start** records a session from the plan. What is left of it is on the screen, and one tap logs a set as planned. Only exact numbers are filled in, so for a range you are asked what it was. You can also say "first set as planned". A session you logged some other way can be linked to the plan when you check it, and one that was a few days early or late still counts.
+
+When life comes up, tap a session to move, remove or change it, or write "I can't train on Thursday, move it to Friday". For the latter the AI only names the changes. Code makes them, so the rest of the plan stays as it is, and you see them before they are saved. You can also move a session and everything after it, and undo the last change.
+
+Each session has its own schedule: every week on some weekdays, on days of the plan (once, or again every so many days), on one date, or in turn with the others. Moving the start of a plan moves its days, while weekdays and dates stay put. A plan goes on until its end, or until you end it.
+
+Plans may overlap, such as one for climbing and one for running. The week shows them together, and warns when two hard sessions (effort 4 or 5) come on the same day or in a row. It only knows how hard a session is if the plan says so.
+
+Goals and blocks from a plan file are kept and shown, but are so far only changed in the text. Each block is a plan of its own, and the app asks when to start it once the one before is over.
+
+Every change edits the plan document itself, which you find under **Document**. Every version is kept until you delete the plan, and **History** lists them like a git log: what was done, when, and the lines that changed. You can go back to any of them, which adds a new version on top. Days that are over show what the plan said on that day, so a change never alters what you planned before it. For a plan with a new goal, end the old one and make a new.
+
+When a session that repeats is skipped once, the date goes in its `except`. When it is moved once, the new day is a session of its own with a `date`. **Going away?** skips a period in all your plans, and you can see and remove skipped dates when you edit the plan. A session you simply missed changes nothing: the plan stays as it was, so it can be compared with what you did. If you move a missed session to another day, it is planned again there, and the missed one stays.
+
+If you move a session to another day every time, a single skipped date moves with it, while a period stays put. If you move everything after a date and the rhythm of a session changes, such as every third day moved by one, it becomes a new session from then on.
 
 ### When a set was finished
 
@@ -141,15 +167,35 @@ If the address hangs, Tailscale could not get a certificate. `tailscale cert` wi
 
 If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 
+To use it as an app on an iPhone:
+
+1. Save any session you are recording in Safari. The app has storage of its own, so a session, messages not yet sent, the theme and your places do not come along.
+2. Open the `https://` address in Safari.
+3. Tap **Share**, then **Add to Home Screen**.
+
+Deleting the app also deletes a session that is not saved. iOS may ask for the microphone each time the app is opened, and keeps the screen on for a route only from iOS 18.4. When you have updated the server, **Record** offers the new version.
+
 ### Analytics
 
-**Analytics** shows sessions, time, distance and load lifted for 4 weeks, 13 weeks, a year or everything, next to the same number of days before. Below that are:
+A sport can be called anything. The app gives it an icon from its name, in English or Norwegian, and you can choose another under **Settings**, where every sport in your sessions and plans is listed.
 
-- each week or month, by sport
+**Calendar** shows all your plans and everything you have logged, month by month. A bar shows how long each plan goes on, and each session has the icon of its sport, whether it was planned or not. Tap a day to see its sessions, and to start, move, change or remove what is planned.
+
+**Analytics** has a tab for everything and one for each of the sports you do most. Each tab is a view with its own period: 4 weeks, 3 months (13 whole weeks), a year, everything or the dates you choose. With the buttons beside the tabs you can add, change, move and delete views, and choose for each:
+
+- which sports it is about, such as all kinds of skiing in one
+- which charts it has, and in which order. There can be several of the same, such as one for each lift
+- whether to add up per week or month
+
+Views are stored on the server, so they are the same on every device. The charts are:
+
+- sessions, time, distance and load lifted, next to the same number of days before
+
+- each week or month, by sport or together
+- the body from the front and back, coloured by sets or load lifted. Main and also trained are kept apart, since the packs do not say how much an exercise trains each
 - one exercise over time, such as estimated one-rep max (bodyweight exercises use your latest weight), pace, total reps or hardest grade
 - pace against average heart rate
 - readings with their 7 day mean
-- sets by body part
 
 Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. The charts are drawn with [Observable Plot](https://observablehq.com/plot/), which is built on D3. A session with a watch file also shows its curves, such as heart rate, and marks when each set was finished.
 
@@ -180,10 +226,11 @@ docker compose exec -T mongo mongorestore --archive --gzip < backup.archive
 | `sessions` | Session, exactly as in the spec, under `session` | Yes, `revision` counts the changes |
 | `logs` | Set of pinned pack versions | Never |
 | `packs` | Pack version that a log has pinned, or that you published | Never |
+| `plans` | Plan, exactly as in the spec, under `plan` | Yes, and every earlier version is kept in `versions` |
 | `aliases` | Name you taught it | Yes |
 | `recordings` | Watch file: its samples in stored units, one list per dimension | Never. Deleted with its session, or later if the draft was not saved within a day |
 | `files` | Watch file, exactly as it came | As above |
-| `settings` | Setting, such as the packs that are off | Yes |
+| `settings` | Setting, such as the packs that are off, the icons you chose for sports, or the views in Analytics | Yes |
 | `measurements` | Single reading, as in the spec, under `measurement` | Yes |
 
 Sessions are plain documents, so MongoDB can query them directly. Total reps per exercise, for example:
@@ -198,9 +245,14 @@ db.sessions.aggregate([
 
 This leaves out supersets, whose entries are one level down in `group`.
 
-### Pinned packs never change
+### Pinned packs
 
-A log is identified by its pack versions. When any pack gets a new version, the next session starts a new log, and earlier sessions keep being read with the versions they were logged with. The first time a version is pinned, a copy is stored with the diary. If the spec's file for that version is changed later, the diary keeps using its copy and says so.
+A log is identified by its pack versions. When any pack gets a new version, the next session starts a new log, and earlier sessions keep being read with the versions they were logged with. The first time a version is pinned, a copy is stored with the diary.
+
+- **Your own packs, and versions from 1.0:** the diary keeps using its copy. If the spec's file is changed later, the app says so.
+- **The spec's versions below 1.0:** the spec is a prerelease and changes them in place, so the diary follows. New exercises are there at once. Nothing is converted, so what was stored in an older form may break and has to be deleted.
+
+If a session has something the spec no longer accepts, the server's log says what when it starts.
 
 ## Develop
 
@@ -247,16 +299,20 @@ The AI is never trusted to get the format right. Each message goes through these
 
 Saving validates again, without any AI.
 
+Plans go the same way, in `src/core/draft-plan.ts` and `Diary.interpretPlan`. A new plan is written in full. For one that is saved the reply is a list of changes, which `src/core/plans.ts` makes.
+
 To add a kind of watch file, implement `RecordingReader` and list it in `src/adapters/recording-files.ts`. To add an AI model, a transcription service or another database, implement its port from `src/core/ports.ts` in a new file in `src/adapters/`, and choose it in `src/main.ts`.
 
 ### Update the spec
 
-The spec is an npm dependency, pinned to a commit in `package.json`. To move to a newer one:
+The spec is an npm dependency from its main branch. `package-lock.json` holds the exact commit, so it changes only when you ask for a newer one:
 
 ```bash
-npm install github:nkskaare/open-exercise-specification#COMMIT
+npm install github:nkskaare/open-exercise-specification
 ```
+
+Follow the newest form only, without support for the old one. Shares of body weight are in `src/core/load.ts`.
 
 ## Licence
 
-[AGPL-3.0](LICENSE). If you run a changed version that others can use, you must offer them its source code. The specification has its own licence, MIT.
+[AGPL-3.0](LICENSE). If you run a changed version that others can use, you must offer them its source code. The specification has its own licence, MIT, and so do two icons in `web/icons.ts`.

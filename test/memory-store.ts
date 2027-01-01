@@ -1,15 +1,19 @@
 import type { DiaryStore } from "../src/core/ports.ts";
 import { recordingFile } from "../src/core/recordings.ts";
-import type { Alias, FrozenPack, Log, Recording, StoredMeasurement, StoredSession } from "../src/core/types.ts";
+import type { Alias, FrozenPack, Log, Recording, StoredMeasurement, StoredPlan, StoredSession } from "../src/core/types.ts";
+import type { View } from "../src/core/views.ts";
 
 /** Storage for tests. It must behave like MongoStore: store.test.ts checks both. */
 export function memoryStore(): DiaryStore {
   const packs = new Map<string, FrozenPack>();
   const packsOff = new Set<string>();
   let height: number | null = null;
+  const sportIcons = new Map<string, string>();
+  let views: View[] | null = null;
   const logs = new Map<string, Log>();
   const aliases = new Map<string, Alias>();
   let sessions: StoredSession[] = [];
+  const plans = new Map<string, StoredPlan>();
   const recordings = new Map<string, { recording: Recording; addedAt: Date }>();
   const measurements = new Map<string, StoredMeasurement>();
   let next = 1;
@@ -25,6 +29,10 @@ export function memoryStore(): DiaryStore {
     setPackOff: async (name, off) => void (off ? packsOff.add(name) : packsOff.delete(name)),
     height: async () => height,
     setHeight: async (metres) => void (height = metres),
+    views: async () => copy(views),
+    sportIcons: async () => Object.fromEntries(sportIcons),
+    setSportIcon: async (sport, icon) => void (icon === null ? sportIcons.delete(sport) : sportIcons.set(sport, icon)),
+    setViews: async (chosen) => void (views = copy(chosen)),
     logs: async () => copy([...logs.values()]),
     addLog: async (log) => void (logs.has(log.id) || logs.set(log.id, copy(log))),
     sessions: async (limit) => copy([...sessions].sort((a, b) => Date.parse(b.session.start) - Date.parse(a.session.start) || Number(b.id) - Number(a.id)).slice(0, limit)),
@@ -46,6 +54,20 @@ export function memoryStore(): DiaryStore {
       sessions = sessions.filter((s) => s.id !== id || s.revision !== revision);
       return sessions.length < before;
     },
+    plans: async () => copy([...plans].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p)),
+    addPlan: async (plan, at) => {
+      if (plans.has(plan.plan)) return null;
+      plans.set(plan.plan, copy({ revision: 1, at, plan, versions: [] }));
+      return copy(plans.get(plan.plan)!);
+    },
+    replacePlan: async (revision, plan, at, message) => {
+      const before = plans.get(plan.plan);
+      if (before?.revision !== revision) return null;
+      const { versions, ...last } = before;
+      plans.set(plan.plan, copy({ revision: revision + 1, at, ...(message !== undefined && { message }), plan, versions: [...versions, last] }));
+      return copy(plans.get(plan.plan)!);
+    },
+    deletePlan: async (id, revision) => plans.get(id)?.revision === revision && plans.delete(id),
     aliases: async () => copy([...aliases].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, a]) => a)),
     putAlias: async (alias) => void aliases.set(key(alias.name), copy(alias)),
     deleteAlias: async (name) => void aliases.delete(key(name)),

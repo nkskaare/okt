@@ -15,7 +15,11 @@ function apply(colors: Colors) {
   for (const name of COLOR_NAMES) style.setProperty(`--${name}`, colors[name]);
   style.setProperty("--on-accent", contrast("#ffffff", colors.accent) >= contrast("#000000", colors.accent) ? "#ffffff" : "#000000");
   style.colorScheme = luminance(colors.background) < 0.2 ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", colors.background);
+  // The status bar on iOS can keep the old colour unless the tag is a new one.
+  const old = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!;
+  const bar = old.cloneNode() as HTMLMetaElement;
+  bar.content = colors.background;
+  old.replaceWith(bar);
 }
 
 const KEY = "theme";
@@ -31,15 +35,14 @@ function load(): Choice {
 }
 /** Before anything is drawn, so the page does not flash. */
 export const applyStoredTheme = () => apply(colorsOf(load()));
+// The phone may turn dark while the app is open.
+prefersDark.addEventListener("change", applyStoredTheme);
 
 export function useTheme() {
   const [choice, setChoice] = useState(load);
   useEffect(() => {
-    const show = () => apply(colorsOf(choice));
-    show();
+    apply(colorsOf(choice));
     localStorage.setItem(KEY, JSON.stringify(choice));
-    prefersDark.addEventListener("change", show);
-    return () => prefersDark.removeEventListener("change", show);
   }, [choice]);
   return [choice, setChoice] as const;
 }

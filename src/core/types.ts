@@ -1,4 +1,4 @@
-import type { Measurement, Pack, Session, Vocabulary } from "open-exercise-specification";
+import type { Measurement, Pack, Plan, Session, Vocabulary } from "open-exercise-specification";
 
 export type * from "open-exercise-specification";
 export type Dimensions = Vocabulary["dimensions"];
@@ -16,6 +16,20 @@ export interface StoredSession {
   logId: string;
   revision: number;
   session: Session;
+}
+/** A plan as it was saved at one time. */
+export interface PlanVersion {
+  revision: number;
+  /** When it was saved, in UTC. */
+  at: string;
+  /** What was done, in a few words. */
+  message?: string;
+  plan: Plan;
+}
+/** Found by the ID in the plan. Unlike a log, it may change at any time, but every version is kept. */
+export interface StoredPlan extends PlanVersion {
+  /** The ones before this, oldest first. */
+  versions: PlanVersion[];
 }
 export interface FrozenPack {
   /** pack@version */

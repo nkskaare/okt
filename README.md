@@ -93,7 +93,7 @@ Keyboard dictation and tools such as Wispr Flow type straight into the text box,
 
 ### Plans
 
-**Plan** shows your week. There are three ways to add a plan, and all end in a form to check before it is saved:
+**Plan** shows your week or month. There are three ways to add a plan, and all end in a form to check before it is saved:
 
 - **Describe or paste.** Say what you do each week, paste a plan from anywhere, or ask the AI for one. It keeps ranges such as 6–8 reps. Numbers that are not in your words are listed.
 - **By hand.** Choose sessions, days and exercises. A target can be `8`, `8-12`, `8+` or `<=8`.
@@ -105,7 +105,7 @@ When life comes up, tap a session to move, remove or change it, or write "I can'
 
 Each session has its own schedule: every week on some weekdays, on days of the plan (once, or again every so many days), on one date, or in turn with the others. Moving the start of a plan moves its days, while weekdays and dates stay put. A plan goes on until its end, or until you end it.
 
-Plans may overlap, such as one for climbing and one for running. The week shows them together, and warns when two hard sessions (effort 4 or 5) come on the same day or in a row. It only knows how hard a session is if the plan says so.
+Plans may overlap, such as one for climbing and one for running. The week and the month show them together. In the month, a bar shows how long each plan goes on, and each session has the icon of its sport. Tap a day to see it and change it. Both warn when two hard sessions (effort 4 or 5) come on the same day or in a row. It only knows how hard a session is if the plan says so.
 
 Goals and blocks from a plan file are kept and shown, but are so far only changed in the text. Each block is a plan of its own, and the app asks when to start it once the one before is over.
 

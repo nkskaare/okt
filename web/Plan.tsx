@@ -14,6 +14,7 @@ import { IconButton } from "./IconButton.tsx";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
 import { blankPlan, Clashes, PlanReview, PlanSessionEditor, type OpenPlan } from "./PlanEditor.tsx";
+import { Month } from "./Month.tsx";
 import { PlanCard, type Save } from "./PlanCard.tsx";
 import { day, exercisesIn, planFacts, today, type Planned } from "./planning.ts";
 import { title, words } from "./show.ts";
@@ -40,7 +41,8 @@ export function PlanPage(props: Props) {
   const { overview, logged, definitionsFor, busy, run, onPlan, onDelete } = props;
   const { plans } = overview;
   const [open, setOpen] = useKept<OpenPlan | null>("plan-draft", null);
-  const [week, setWeek] = useState(() => mondayOf(today()));
+  const [view, setView] = useKept<"week" | "month">("plan-view", "week");
+  const [date, setDate] = useState(today);
   const [undo, setUndo] = useState<{ before: { plan: Plan; revision: number }[]; what: string } | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -70,7 +72,14 @@ export function PlanPage(props: Props) {
             <p className="flex items-center justify-between gap-4 bg-panel px-4 py-2" role="status">{undo.what}
               <button className={quiet} disabled={!!busy} onClick={() => void run("Saving", async () => { for (const { plan, revision } of undo.before) await onPlan(plan, revision, `Undo: ${undo.what.replace(/\.$/, "")}`); setUndo(null); })}>Undo</button></p>
           )}
-          <Week {...props} week={week} setWeek={setWeek} save={save} />
+          {plans.some(({ plan }) => plan.start && !plan.blocks) && (
+            <div className="grid grid-cols-1 gap-4">
+              <div className="flex gap-1.5" role="group" aria-label="Show">{(["week", "month"] as const).map((v) => <button key={v} className={cx(CHIP, view === v ? "border-accent bg-accent text-on-accent" : "border-line text-muted")} aria-pressed={view === v} onClick={() => setView(v)}>{title(v)}</button>)}</div>
+              {view === "week" ? <Week {...props} date={date} setDate={setDate} save={save} /> : (
+                <><Month plans={plans} logged={logged} date={date} setDate={setDate} /><ChosenDay key={date} {...props} date={date} setDate={setDate} save={save} /></>
+              )}
+            </div>
+          )}
           <InTurn {...props} save={save} />
           {overview.model && plans.some(({ plan }) => !plan.blocks) && <AskForChange {...props} saveAll={saveAll} />}
           <Away {...props} saveAll={saveAll} />
@@ -127,16 +136,16 @@ type SaveAll = (changed: [StoredPlan, (plan: Plan) => Plan][], what: string, mes
 
 /** The first and last day of a plan. */
 const MARK = "flex items-center gap-1.5 text-sm font-medium text-accent";
-function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek(week: string): void; save: Save }) {
+type DayProps = Props & { date: string; setDate(date: string): void; save: Save };
+function Week({ date: shown, setDate, save, ...props }: DayProps) {
   const { overview, logged } = props;
   const now = today();
   const thisWeek = mondayOf(now);
+  const week = mondayOf(shown);
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const items = agenda(overview.plans.map((p) => editions(p, timeZone)), logged, week, addDays(week, 6));
-  const dated = overview.plans.filter(({ plan }) => plan.start && !plan.blocks && (lastDate(plan) ?? week) >= week);
-  const go = (to: string) => { setWeek(to); setSelected(null); setAdding(null); };
-  if (!overview.plans.some(({ plan }) => plan.start && !plan.blocks)) return null;
+  const go = (to: string) => { setDate(to === thisWeek ? now : to); setSelected(null); setAdding(null); };
   return (
     <section aria-label="Week">
       <div className="flex items-center justify-between">
@@ -146,30 +155,51 @@ function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek
       </div>
       {week !== thisWeek && <button className={cx(quiet, "mx-auto block")} onClick={() => go(thisWeek)}>Back to this week</button>}
       <Clashes plans={overview.plans.map((p) => p.plan)} from={week > now ? week : now} to={addDays(week, 6)} />
-      <ol className="mt-2">{Array.from({ length: 7 }, (_, i) => addDays(week, i)).map((date) => {
-        const own = items.filter((i) => i.date === date);
-        return (
-          <li key={date} className={cx("grid grid-cols-[4rem_1fr] gap-x-3 border-t border-line py-2", date < now && "text-muted")} aria-current={date === now ? "date" : undefined}>
-            <button className={cx("flex flex-col items-start border-transparent bg-transparent p-0 text-left text-sm", date === now && "font-semibold text-accent")} aria-expanded={adding === date} aria-label={`${day(date, { weekday: "long", day: "numeric", month: "long" })}, add a session`} title="Add a session" onClick={() => setAdding(adding === date ? null : date)}>
-              <span>{day(date, { weekday: "short" })}</span><span>{day(date, { day: "numeric", month: "short" })}</span></button>
-            <div className="grid min-w-0 content-center gap-2">
-              {overview.plans.flatMap(({ plan }) => [
-                plan.start === date && <span key={`${plan.plan} start`} className={MARK}><FlagTriangleRight size={16} aria-hidden="true" />{title(plan.plan)} starts</span>,
-                lastDate(plan) === date && <span key={`${plan.plan} end`} className={MARK}><Flag size={16} aria-hidden="true" />{title(plan.plan)} ends</span>,
-              ])}
-              {!own.length && adding !== date && !overview.plans.some(({ plan }) => plan.start === date || lastDate(plan) === date) && <span className="text-sm text-muted">–</span>}
-              {own.map((item) => {
-                const key = `${item.plan.plan}/${item.session.id} ${date}`;
-                const stored = overview.plans.find((p) => p.plan.plan === item.plan.plan)!;
-                return <PlannedItem key={key} {...props} item={item} stored={stored} save={save} open={selected === key} onOpen={() => setSelected(selected === key ? null : key)} onMoved={(to) => { setSelected(null); if (to) setWeek(mondayOf(to)); }} />;
-              })}
-              {adding === date && !dated.some(({ plan }) => plan.start! <= date && (lastDate(plan) ?? date) >= date) && <p className={hint}>No plan goes on that day.</p>}
-              {adding === date && dated.some(({ plan }) => plan.start! <= date && (lastDate(plan) ?? date) >= date) && <NewSession {...props} dated={dated.filter(({ plan }) => plan.start! <= date && (lastDate(plan) ?? date) >= date)} date={date} onClose={() => setAdding(null)} save={save} />}
-            </div>
-          </li>
-        );
-      })}</ol>
+      <ol className="mt-2">{Array.from({ length: 7 }, (_, i) => addDays(week, i)).map((date) => (
+        <li key={date} className={cx("grid grid-cols-[4rem_1fr] gap-x-3 border-t border-line py-2", date < now && "text-muted")} aria-current={date === now ? "date" : undefined}>
+          <button className={cx("flex flex-col items-start border-transparent bg-transparent p-0 text-left text-sm", date === now && "font-semibold text-accent")} aria-expanded={adding === date} aria-label={`${day(date, { weekday: "long", day: "numeric", month: "long" })}, add a session`} title="Add a session" onClick={() => setAdding(adding === date ? null : date)}>
+            <span>{day(date, { weekday: "short" })}</span><span>{day(date, { day: "numeric", month: "short" })}</span></button>
+          <DayPlan {...props} date={date} setDate={setDate} save={save} items={items.filter((i) => i.date === date)} selected={selected} setSelected={setSelected} adding={adding === date} onAdded={() => setAdding(null)} />
+        </li>
+      ))}</ol>
     </section>
+  );
+}
+
+/** The day chosen in the month, with everything the week can do. */
+function ChosenDay(props: DayProps) {
+  const { overview, logged, date } = props;
+  const [selected, setSelected] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const plans = overview.plans.map((p) => p.plan);
+  return (
+    <section className={section} aria-label="Day">
+      <div className={heading}><h3>{date === today() ? "Today, " : ""}{day(date, { weekday: "long", day: "numeric", month: "long" })}</h3><button className={quiet} aria-expanded={adding} onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add a session"}</button></div>
+      {date >= today() && <Clashes plans={plans} from={date} to={date} />}
+      <DayPlan {...props} items={agenda(overview.plans.map((p) => editions(p, timeZone)), logged, date, date)} selected={selected} setSelected={setSelected} adding={adding} onAdded={() => setAdding(false)} />
+    </section>
+  );
+}
+
+/** What is planned for a day, across all plans. */
+function DayPlan({ date, setDate, save, items, selected, setSelected, adding, onAdded, ...props }: DayProps & {
+  items: Planned[]; selected: string | null; setSelected(key: string | null): void; adding: boolean; onAdded(): void;
+}) {
+  const { plans } = props.overview;
+  const going = plans.filter(({ plan }) => plan.start && !plan.blocks && plan.start <= date && (lastDate(plan) ?? date) >= date);
+  return (
+    <div className="grid min-w-0 content-center gap-2">
+      {plans.flatMap(({ plan }) => [
+        plan.start === date && <span key={`${plan.plan} start`} className={MARK}><FlagTriangleRight size={16} aria-hidden="true" />{title(plan.plan)} starts</span>,
+        lastDate(plan) === date && <span key={`${plan.plan} end`} className={MARK}><Flag size={16} aria-hidden="true" />{title(plan.plan)} ends</span>,
+      ])}
+      {!items.length && !adding && !plans.some(({ plan }) => plan.start === date || lastDate(plan) === date) && <span className="text-sm text-muted">–</span>}
+      {items.map((item) => {
+        const key = `${item.plan.plan}/${item.session.id} ${date}`;
+        return <PlannedItem key={key} {...props} item={item} stored={plans.find((p) => p.plan.plan === item.plan.plan)!} save={save} open={selected === key} onOpen={() => setSelected(selected === key ? null : key)} onMoved={(to) => { setSelected(null); if (to) setDate(to); }} />;
+      })}
+      {adding && (going.length ? <NewSession {...props} dated={going} date={date} onClose={onAdded} save={save} /> : <p className={hint}>No plan goes on that day.</p>)}
+    </div>
   );
 }
 

@@ -40,7 +40,7 @@ export function useNow(running: boolean) {
 }
 export const Clock = ({ recording: { live } }: { recording: LiveSession }) => {
   const now = useNow(live !== null && !live.pausedAt);
-  return live && <span className={live.pausedAt ? undefined : "before:mr-1.5 before:text-error before:content-['●']"}>{live.pausedAt ? "Paused" : "Recording"} {clock(activeMs(live, now))}</span>;
+  return live && <span className={cx("whitespace-nowrap before:mr-1.5", live.pausedAt ? "text-muted before:content-['‖'] sm:before:hidden" : "before:text-error before:content-['●']")}><span className="max-sm:sr-only">{live.pausedAt ? "Paused" : "Recording"} </span>{clock(activeMs(live, now))}</span>;
 };
 
 const LOCATIONS: [Location, string, LucideIcon, string][] = [

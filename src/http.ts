@@ -51,6 +51,7 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
 
   app.get("/api/overview", async (c) => c.json(await diary.overview()));
   app.get("/api/sessions", async (c) => c.json(await diary.sessions(limit(100).parse(c.req.query("limit")))));
+  app.get("/api/calendar", async (c) => c.json(await diary.briefs()));
   app.get("/api/sessions/:id", async (c) => c.json(await diary.session(c.req.param("id"))));
   app.get("/api/analytics", async (c) => {
     const { from, to, ...query } = c.req.query();

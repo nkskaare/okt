@@ -4,7 +4,7 @@ import type { DiaryStore, LanguageModel, RecordingReader, Specification, Transcr
 import type { Alias, FrozenPack, Log, Measurement, Plan, PlanVersion, Problem, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "./types.ts";
 import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { ChangeAnswer, PlanAnswer, planSchema, planSystemPrompt, planUserPrompt, toPlanDraft, type PlanContext, type PlanDraft } from "./draft-plan.ts";
-import { editions, inOrder, plannedSession, sessionsOf, withoutDrafts, type Logged } from "./plans.ts";
+import { briefOf, editions, inOrder, plannedOnes, plannedSession, sessionsOf, withoutDrafts, type Brief } from "./plans.ts";
 import { Definitions } from "./definitions.ts";
 import { isPrerelease, latestPins, logIdOf, readPack } from "./packs.ts";
 import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
@@ -205,7 +205,7 @@ export class Diary {
       said, current, saved, definitions, dimensions: spec.dimensions, pins,
       aliases: (await store.aliases()).filter((a) => definitions.exercise(a.exercise)), today: dateIn(this.now(), timeZone),
       others: plans.map((p) => p.plan).filter((p) => p.plan !== current?.plan),
-      logged: saved ? (await store.sessions(200)).flatMap((s): Logged[] => (s.session.planned ? [{ planned: s.session.planned, date: s.session.start.slice(0, 10), id: s.id }] : [])) : [],
+      logged: saved ? plannedOnes((await store.sessions(200)).map(briefOf)) : [],
     };
     return this.askTwice<PlanAnswer | ChangeAnswer, PlanDraft>(saved ? ChangeAnswer : PlanAnswer,
       (previous) => model.complete({ system: planSystemPrompt(context), user: planUserPrompt(context, previous), schema: planSchema(saved) }), (answer) => {
@@ -272,6 +272,8 @@ export class Diary {
   }
 
   sessions = (limit?: number) => this.outside.store.sessions(limit);
+  /** Every session, with only what a calendar shows. */
+  briefs = async (): Promise<Brief[]> => (await this.sessions()).map(briefOf);
 
   /** Sums and trends up to and including today in the given time zone. */
   async analytics(slice: Slice, timeZone: string): Promise<Analytics> {

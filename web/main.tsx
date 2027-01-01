@@ -7,7 +7,7 @@ import { Settings as SettingsIcon } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { Definitions } from "../src/core/definitions.ts";
 import { flatEntries } from "../src/core/sets.ts";
-import type { Logged } from "../src/core/plans.ts";
+import { briefOf, plannedOnes, type Brief } from "../src/core/plans.ts";
 import type { Plan, StoredPlan, StoredSession } from "../src/core/types.ts";
 import type { View } from "../src/core/views.ts";
 import { api, Offline, reachable, type Overview } from "./api.ts";
@@ -27,14 +27,14 @@ import { cx, error as errorText, hint, page as pageLook } from "./ui.ts";
 // These bring the chart library and more that recording does not need.
 const AnalyticsPage = lazy(async () => ({ default: (await import("./Analytics.tsx")).AnalyticsPage }));
 const PlanPage = lazy(async () => ({ default: (await import("./Plan.tsx")).PlanPage }));
+const CalendarPage = lazy(async () => ({ default: (await import("./Calendar.tsx")).CalendarPage }));
 const SessionPage = lazy(async () => ({ default: (await import("./Session.tsx")).SessionPage }));
 
 /** What the server said last, so a session can be recorded without it. */
 interface Known {
   overview: Overview;
   logged: string[];
-  /** Sessions that were planned. */
-  done: Logged[];
+  recent: Brief[];
   tags: string[];
   places: string[];
 }
@@ -68,14 +68,15 @@ function useHash() {
   return hash;
 }
 
-const TAB = "-mb-px flex items-center border-b-2 border-transparent px-2.5 text-muted no-underline sm:px-4 aria-[current=page]:border-accent aria-[current=page]:font-semibold aria-[current=page]:text-ink";
+const TAB = "-mb-px flex items-center border-b-2 border-transparent px-2 text-muted no-underline sm:px-4 aria-[current=page]:border-accent aria-[current=page]:font-semibold aria-[current=page]:text-ink";
 
 function App() {
   const hash = useHash();
-  const page = hash === "#logs" ? "logs" : hash === "#settings" ? "settings" : hash === "#analytics" ? "analytics" : hash === "#plan" ? "plan" : hash.startsWith("#session/") ? "session" : "record";
+  const page = hash === "#logs" ? "logs" : hash === "#settings" ? "settings" : hash === "#analytics" ? "analytics" : hash === "#plan" ? "plan" : hash === "#calendar" ? "calendar" : hash.startsWith("#session/") ? "session" : "record";
   const logs = page === "logs";
   const [known, setKnown] = useState(lastKnown);
-  const { overview = null, logged = [], done = [], tags = [], places = [] } = known ?? {};
+  const { overview = null, logged = [], recent = [], tags = [], places = [] } = known ?? {};
+  const done = useMemo(() => plannedOnes(recent), [recent]);
   const [away, setAway] = useState(false);
   /** Counts up when the server is back, so the page shown is loaded again. */
   const [visit, setVisit] = useState(0);
@@ -105,7 +106,7 @@ function App() {
     const known: Known = {
       overview,
       logged: sessions.flatMap((s) => s.session.sport ?? []),
-      done: sessions.flatMap(({ id, session: s }) => (s.planned ? [{ planned: s.planned, date: s.start.slice(0, 10), id }] : [])),
+      recent: sessions.map(briefOf),
       tags: [...uses].sort((a, b) => b[1].length - a[1].length).map(([t]) => t),
       places: [...new Set(sessions.flatMap((s) => s.session.place ?? []))],
     };
@@ -169,6 +170,7 @@ function App() {
   const start = (item: Planned) => toRecord(() => startPlanned(recording, item));
 
   const shared = { overview: overview!, busy, run };
+  const planning = { ...shared, logged: done, definitionsFor, onPlan: savePlan, onStart: start, onDone: (item: Planned) => toRecord(() => setOpen(donePlanned(item, item.date ?? today()))) };
   const edit = (stored: StoredSession) => {
     setEditing({ session: stored.session, stored, questions: [], aliases: [], problems: [], unsaid: [], said: [] });
     location.hash = "#logs";
@@ -183,12 +185,14 @@ function App() {
         <nav aria-label="Mode" className="flex self-stretch">
           <a className={TAB} href="#record" aria-current={page === "record" ? "page" : undefined}>Record</a>
           <a className={TAB} href="#plan" aria-current={page === "plan" ? "page" : undefined}>Plan</a>
+          <a className={TAB} href="#calendar" aria-current={page === "calendar" ? "page" : undefined}>Calendar</a>
           <a className={TAB} href="#analytics" aria-current={page === "analytics" ? "page" : undefined}>Analytics</a>
           <a className={TAB} href="#logs" aria-current={logs || page === "session" ? "page" : undefined}>Logs</a>
         </nav>
         <div className="flex items-center gap-2">
           {page !== "record" && <Clock recording={recording} />}
-          <a className="grid size-11 place-items-center text-muted aria-[current=page]:text-accent" href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
+          {/* No room for both on a phone. It is there under Record. */}
+          <a className={cx(!!recording.live && page !== "record" && "max-sm:hidden", "grid size-11 place-items-center text-muted aria-[current=page]:text-accent")} href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
         </div>
       </header>
       {error && <p className={cx(errorText, "sticky top-11 z-10 mx-auto max-w-184 bg-background px-4 py-3")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
@@ -196,8 +200,8 @@ function App() {
       {!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} logged={logged} reload={reload} />
         : page === "analytics" ? <Suspense><AnalyticsPage key={visit} overview={overview} logged={logged} run={run} onViews={saveViews} /></Suspense>
-        : page === "plan" ? <Suspense><PlanPage {...shared} logged={done} definitionsFor={definitionsFor} onPlan={savePlan} onDelete={deletePlan} onStart={start}
-          onDone={(item) => toRecord(() => setOpen(donePlanned(item, item.date ?? today())))} /></Suspense>
+        : page === "plan" ? <Suspense><PlanPage {...planning} onDelete={deletePlan} /></Suspense>
+        : page === "calendar" ? <Suspense><CalendarPage key={visit} {...planning} recent={recent} /></Suspense>
         : page === "session" ? <Suspense><SessionPage key={`${hash} ${visit}`} {...shared} id={hash.slice("#session/".length)} definitionsOf={definitionsOf} onEdit={edit} /></Suspense>
         : logs ? (
           editing ? <Review {...shared} knownTags={tags} done={done} open={editing} setOpen={setEditing} definitions={definitionsOf(editing.stored?.logId)} onSaved={saved} />

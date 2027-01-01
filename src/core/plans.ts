@@ -1,4 +1,4 @@
-import type { Plan, PlanSession, PlanVersion, StoredPlan, Weekday } from "./types.ts";
+import type { Plan, PlanSession, PlanVersion, Session, StoredPlan, StoredSession, Weekday } from "./types.ts";
 import { addDays, dateIn, daysBetween, mondayOf } from "./time.ts";
 
 // Reading and changing a plan. Every change gives a new plan document that follows
@@ -99,6 +99,15 @@ export interface Logged {
   date: string;
   id: string;
 }
+/** What a calendar needs to know about a logged session. */
+export interface Brief extends Pick<Session, "sport" | "planned" | "place" | "duration" | "effort"> {
+  id: string;
+  date: string;
+}
+export const briefOf = ({ id, session: { start, sport, planned, place, duration, effort } }: StoredSession): Brief => ({
+  id, date: start.slice(0, 10), ...(sport && { sport }), ...(planned && { planned }), ...(place && { place }), ...(duration !== undefined && { duration }), ...(effort !== undefined && { effort }),
+});
+export const plannedOnes = (briefs: Brief[]): Logged[] => briefs.flatMap(({ id, date, planned }) => (planned ? [{ id, date, planned }] : []));
 export interface Item extends Occurrence {
   /** What was logged for it. */
   done?: Logged;
@@ -120,6 +129,15 @@ export function agenda(plans: (Plan | Edition[])[], logged: Logged[], from: stri
     if (near[0]) near[0].done = l;
   }
   return items.filter((i) => i.date >= from && i.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+/** The agenda, and every logged session that is not the answer to something in it. */
+export function calendar(plans: (Plan | Edition[])[], briefs: Brief[], from: string, to: string): { items: Item[]; others: Brief[] } {
+  // Wider, since one that was done late may belong to a day just outside.
+  const items = agenda(plans, plannedOnes(briefs), addDays(from, -9), addDays(to, 9));
+  const used = new Set(items.flatMap((i) => i.done?.id ?? []));
+  const within = ({ date }: { date: string }) => date >= from && date <= to;
+  return { items: items.filter(within), others: briefs.filter((b) => within(b) && !used.has(b.id)).sort(byDate) };
 }
 
 /** For sessions without a fixed day: the one after the last that was done. Null if the plan is not going on. */

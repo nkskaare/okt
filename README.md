@@ -93,7 +93,7 @@ Keyboard dictation and tools such as Wispr Flow type straight into the text box,
 
 ### Plans
 
-**Plan** shows your week or month. There are three ways to add a plan, and all end in a form to check before it is saved:
+**Plan** shows your week. There are three ways to add a plan, and all end in a form to check before it is saved:
 
 - **Describe or paste.** Say what you do each week, paste a plan from anywhere, or ask the AI for one. It keeps ranges such as 6–8 reps. Numbers that are not in your words are listed.
 - **By hand.** Choose sessions, days and exercises. A target can be `8`, `8-12`, `8+` or `<=8`.
@@ -105,7 +105,7 @@ When life comes up, tap a session to move, remove or change it, or write "I can'
 
 Each session has its own schedule: every week on some weekdays, on days of the plan (once, or again every so many days), on one date, or in turn with the others. Moving the start of a plan moves its days, while weekdays and dates stay put. A plan goes on until its end, or until you end it.
 
-Plans may overlap, such as one for climbing and one for running. The week and the month show them together. In the month, a bar shows how long each plan goes on, and each session has the icon of its sport. Tap a day to see it and change it. Both warn when two hard sessions (effort 4 or 5) come on the same day or in a row. It only knows how hard a session is if the plan says so.
+Plans may overlap, such as one for climbing and one for running. The week shows them together, and warns when two hard sessions (effort 4 or 5) come on the same day or in a row. It only knows how hard a session is if the plan says so.
 
 Goals and blocks from a plan file are kept and shown, but are so far only changed in the text. Each block is a plan of its own, and the app asks when to start it once the one before is over.
 
@@ -170,6 +170,8 @@ If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 ### Analytics
 
 A sport can be called anything. The app gives it an icon from its name, in English or Norwegian, and you can choose another under **Settings**, where every sport in your sessions and plans is listed.
+
+**Calendar** shows all your plans and everything you have logged, month by month. A bar shows how long each plan goes on, and each session has the icon of its sport, whether it was planned or not. Tap a day to see its sessions, and to start, move, change or remove what is planned.
 
 **Analytics** has a tab for everything and one for each of the sports you do most. Each tab is a view with its own period: 4 weeks, 3 months (13 whole weeks), a year, everything or the dates you choose. With the buttons beside the tabs you can add, change, move and delete views, and choose for each:
 

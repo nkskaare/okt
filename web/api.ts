@@ -1,5 +1,6 @@
 import type { Alias, Dimensions, Log, Measurement, Pack, Plan, PlanVersion, Session, StoredMeasurement, StoredPlan, StoredSession } from "../src/core/types.ts";
 import type { Analytics, Curve } from "../src/core/analytics.ts";
+import type { Brief } from "../src/core/plans.ts";
 import type { Slice, View } from "../src/core/views.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
@@ -77,6 +78,8 @@ export const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const api = {
   overview: () => call<Overview>("GET", "/overview"),
   sessions: (limit: number) => call<StoredSession[]>("GET", `/sessions?limit=${limit}`),
+  /** Every session, in short. */
+  briefs: () => call<Brief[]>("GET", "/calendar"),
   session: (id: string) => call<{ stored: StoredSession; yaml: string; curves: Curve[] }>("GET", `/sessions/${encodeURIComponent(id)}`),
   analytics: ({ period, bucket, sports }: Slice) => call<Analytics>("GET", `/analytics?${new URLSearchParams([
     ["timeZone", timeZone], ...Object.entries(typeof period === "string" ? { period } : period), ...(bucket ? [["bucket", bucket]] : []), ...sports.map((s) => ["sport", s]),

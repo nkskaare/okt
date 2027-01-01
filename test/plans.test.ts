@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { createApp } from "../src/http.ts";
 import { ChangeAnswer, type PlanAnswer } from "../src/core/draft-plan.ts";
 import { addPlanned, asDone, progress } from "../src/core/planned.ts";
-import { activeIn, addSession, agenda, asId, changesBetween, changeSession, clashes, editions, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipDates, skipSession, summaryOf, waiting, withoutDrafts } from "../src/core/plans.ts";
+import { activeIn, addSession, agenda, asId, calendar, changesBetween, changeSession, clashes, editions, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipDates, skipSession, summaryOf, waiting, withoutDrafts } from "../src/core/plans.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget } from "../src/core/targets.ts";
 import type { Plan, PlanSession, Session, StoredPlan } from "../src/core/types.ts";
 import { toYaml } from "../src/core/yaml.ts";
@@ -462,4 +462,24 @@ test("a change nobody described gets a summary", () => {
   expect(summaryOf(weekly, more)).toBe("Added easy ride, changed the end");
   expect(summaryOf(weekly, skipSession(removeSession(weekly, "long_run"), "strength", "2026-12-31", false, TODAY))).toBe("Removed long run, changed strength");
   expect(summaryOf(weekly, weekly)).toBe("Saved without changes to the sessions");
+});
+
+test("the calendar has what was planned and everything else that was logged", () => {
+  const briefs = [
+    { id: "late", date: "2027-01-01", planned: "winter_base/strength" }, { id: "walk", date: "2026-12-30", sport: "walking" },
+    { id: "gone", date: "2026-12-29", planned: "deleted/session" }, { id: "after", date: "2027-01-04", sport: "walking" },
+  ];
+  const { items, others } = calendar([weekly], briefs, "2026-12-28", "2027-01-03");
+  expect(items.map((i) => [i.date, i.session.id, i.done?.id])).toEqual([["2026-12-28", "strength", undefined], ["2026-12-31", "strength", "late"], ["2027-01-03", "long_run", undefined]]);
+  expect(others.map((b) => b.id)).toEqual(["gone", "walk"]);
+  // The planned day is not in the range, but the session still belongs to it.
+  expect(calendar([weekly], briefs, "2027-01-01", "2027-01-01").others).toEqual([]);
+});
+
+test("the calendar gets every session, in short", async () => {
+  const app = createApp(setup().diary);
+  const session = { id: "a", start: "2026-12-30T18:00:00+01:00", sport: "strength", duration: 3600, entries: [{ exercise: "core/back_squat", sets: [{ reps: 5, load: 100 }] }] };
+  const sent = await app.request("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session, aliases: [] }) });
+  expect(sent.status).toBe(201);
+  expect(await (await app.request("/api/calendar")).json()).toEqual([{ id: expect.any(String), date: "2026-12-30", sport: "strength", duration: 3600 }]);
 });

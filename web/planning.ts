@@ -1,5 +1,5 @@
 import { asDone, progress } from "../src/core/planned.ts";
-import { agenda, editions, nextInTurn, type Item, type Logged } from "../src/core/plans.ts";
+import { agenda, editions, nextInTurn, type Brief, type Item, type Logged } from "../src/core/plans.ts";
 import { formatTarget } from "../src/core/targets.ts";
 import { dateIn } from "../src/core/time.ts";
 import type { Dimensions, Plan, PlanSession, StoredPlan } from "../src/core/types.ts";
@@ -65,3 +65,6 @@ export function donePlanned({ plan, session }: Planned, date: string): Open {
 
 export const day = (date: string, options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { ...options, timeZone: "UTC" });
+
+/** The session of the plan it was, or else its sport. */
+export const briefName = ({ planned, sport }: Brief) => (planned ? title(planned.slice(planned.indexOf("/") + 1)) : sport ? sportName(sport) : "Session");

@@ -10,7 +10,7 @@ export const ZONE = "Europe/Oslo";
 
 const none = { value: "", unit: "" };
 export const answer = (over: Partial<Answer> = {}): Answer => ({
-  questions: [], date: "", time: "", sport: "", place: "", duration: none, body_mass: none, effort: "", notes: "",
+  answered: "", questions: [], date: "", time: "", sport: "", place: "", duration: none, body_mass: none, effort: "", notes: "",
   sensors: [], entries: [], aliases: [], ...over,
 });
 type AnswerEntry = Answer["entries"][number];

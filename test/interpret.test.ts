@@ -1,3 +1,4 @@
+import { threadBefore } from "../web/thread.ts";
 import { describe, expect, test } from "vitest";
 import { formatAmount, parseAmount, parseEffort } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
@@ -154,4 +155,29 @@ test("the AI neither sees nor loses when sets ended, or what was planned", async
   expect(prompts[0]!.user).not.toContain("17:35");
   // The same again was done at another time.
   expect((await diary.interpret(say("same again"), ZONE, current)).session.entries).toEqual([{ exercise: "core/back_squat", sets: [...current.entries[0]!.sets, { reps: 5, load: 80 }] }]);
+});
+
+test("a question is asked again only when the message was about it", async () => {
+  const { diary } = setup([
+    answer({ answered: "no", entries: [entry("core/back_squat", [{ reps: "5" }], { heard: "squats, 5" })] }),
+    answer({ answered: "yes" }),
+    answer({ answered: "no" }),
+  ]);
+  const thread = [{ from: "user" as const, text: "some push-ups" }, { from: "app" as const, text: "How many push-ups?" }];
+  expect(await diary.interpret([...thread, { from: "user", text: "squats, 5" }], ZONE)).toMatchObject({ unanswered: true, questions: [] });
+  expect(await diary.interpret([...thread, { from: "user", text: "ten" }], ZONE)).not.toHaveProperty("unanswered");
+  // Nothing was asked, so there is nothing to keep.
+  expect(await diary.interpret([{ from: "user", text: "squats, 5" }], ZONE)).not.toHaveProperty("unanswered");
+});
+
+test("an answer is read with the messages it belongs to, and no others", () => {
+  const messages = [
+    { id: "a", text: "some push-ups", asked: ["How many?"] },
+    { id: "b", text: "squats, 5 at 80" },
+    { id: "c", text: "a few", replyTo: "a", asked: ["Roughly?"] },
+  ];
+  expect(threadBefore({ id: "d", text: "ten", replyTo: "c" }, messages)).toEqual([
+    { from: "user", text: "some push-ups" }, { from: "app", text: "How many?" }, { from: "user", text: "a few" }, { from: "app", text: "Roughly?" },
+  ]);
+  expect(threadBefore(messages[1]!, messages)).toEqual([]);
 });

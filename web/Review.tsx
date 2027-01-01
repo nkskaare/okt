@@ -50,7 +50,7 @@ export function Review({ open, setOpen, overview, definitions, busy, run, onSave
       if (stored) await api.replace(stored.id, stored.revision, session, aliases, bodyMass);
       else await api.add(session, aliases, bodyMass);
     } catch (e) {
-      if (e instanceof Offline) throw new Error(`No contact with the server, so this is not saved yet. ${stored ? "Keep this page open" : "It is kept on this phone"}, and save again when the server is back.`);
+      if (e instanceof Offline) throw new Error(`No contact with the server, so this is not saved yet. It is kept on this phone, so save again when the server is back.`);
       throw e;
     }
     setOpen(null);

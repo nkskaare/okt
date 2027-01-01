@@ -141,7 +141,7 @@ export function PlanSessionEditor({ session, onChange, rename, days, ...shared }
       <Entries<PlanExerciseEntry> entries={entries} {...shared} onEdit={setEditing} editor={(entry, path) => path === editing && (
         <ExerciseTargets {...shared} entry={entry} onDone={() => setEditing(null)} onChange={(next) => { setEntries(replaceIn(entries, path.split(".").map(Number), next)); if (!next) setEditing(null); }} />
       )} />
-      <AddExercise definitions={definitions} onAdd={(exercise) => { setEntries([...entries, { exercise, sets: [{}] }]); setEditing(String(entries.length)); }} />
+      <AddExercise definitions={definitions} sport={session.sport} onAdd={(exercise) => { setEntries([...entries, { exercise, sets: [{}] }]); setEditing(String(entries.length)); }} />
     </div>
   );
 }

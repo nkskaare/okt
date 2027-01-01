@@ -19,7 +19,7 @@ Status: early prototype.
 
 With a plan, **Record** shows what is on it today, and starts it with one tap. See [Plans](#plans).
 
-A session that is already over can be described in one go, read from a watch file or filled in by hand. Everything also works without any AI.
+A session that is already over can be described in one go, read from a watch file or filled in by hand. Exercises are found while you type, by name or by what they are, such as "barbell". Everything also works without any AI.
 
 A session going on is kept in the browser, so it survives closing the page, but not clearing the browser's data. It reaches the server when you save it.
 

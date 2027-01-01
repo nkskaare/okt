@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { Alias, Dimensions, Effort, Entry, ExerciseEntry, Field, PerformedSet, Sensor, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
@@ -6,9 +6,10 @@ import { SportIcon } from "./SportIcon.tsx";
 import { asTag, repeatOf } from "../src/core/sets.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
+import { suggestExercises, type ExerciseChoice } from "./exercises.ts";
 import { IconButton } from "./IconButton.tsx";
 import { showDay, SIDES, title, unitName, words } from "./show.ts";
-import { sportName } from "./sports.ts";
+import { packName, sportName } from "./sports.ts";
 import { Entries, Facts } from "./Summary.tsx";
 import { cx, fields as fieldGrid, heading, quiet } from "./ui.ts";
 
@@ -189,19 +190,51 @@ function ExerciseEditor({ entry, onChange, onDone, definitions, dimensions, know
   );
 }
 
-export function AddExercise({ definitions, onAdd, className }: { className?: string; definitions: Definitions; onAdd(exercise: string): void }) {
+/** Finds an exercise in the packs while you type. The list is part of the page, so a keyboard on the screen does not cover it. */
+export function AddExercise({ definitions, sport, onAdd, className }: { className?: string; definitions: Definitions; sport: string | undefined; onAdd(exercise: string): void }) {
   const listId = useId();
   const [text, setText] = useState("");
-  const choices = new Map<string, string>(definitions.packs.flatMap((p) => Object.keys(p.exercises ?? {}).map((id) => [`${title(id)} (${words(p.pack)})`, `${p.pack}/${id}`] as const)));
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const found = useMemo(() => (open ? suggestExercises(text, definitions.packs, sport) : []), [open, text, definitions, sport]);
+  const add = ({ id }: ExerciseChoice) => {
+    setText("");
+    setOpen(false);
+    onAdd(id);
+  };
+  const go = (to: number) => {
+    setAt(to);
+    document.getElementById(`${listId} ${to}`)?.scrollIntoView({ block: "nearest" });
+  };
   return (
-    <>
-      <input className={className} list={listId} placeholder="Add an exercise by hand" aria-label="Add an exercise by hand" value={text} onChange={(e) => {
-        const exercise = choices.get(e.target.value);
-        setText(exercise ? "" : e.target.value);
-        if (exercise) onAdd(exercise);
-      }} />
-      <datalist id={listId}>{[...choices.keys()].map((c) => <option key={c} value={c} />)}</datalist>
-    </>
+    <div>
+      <input className={className} role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={open && found.length ? `${listId} ${at}` : undefined}
+        placeholder="Add an exercise by hand" aria-label="Add an exercise by hand" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done" value={text}
+        onFocus={() => { setOpen(true); setAt(0); }} onBlur={() => setOpen(false)} onClick={() => setOpen(true)}
+        onChange={(e) => { setText(e.target.value); setOpen(true); setAt(0); document.getElementById(listId)?.scrollTo(0, 0); }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Escape") setOpen(false);
+          else if (e.key === "ArrowDown" && !open) setOpen(true);
+          else if (e.key === "ArrowDown" && found.length) go((at + 1) % found.length);
+          else if (e.key === "ArrowUp" && found.length) go((at - 1 + found.length) % found.length);
+          else if (e.key === "Enter") { if (open && found[at] && (text.trim() || at > 0)) { e.currentTarget.blur(); add(found[at]); } }
+          else return;
+          e.preventDefault();
+        }} />
+      {open && (
+        // Pressing in the list must not take the focus from the field, which would close it.
+        <div onMouseDown={(e) => e.preventDefault()} className="mt-1 rounded border border-line bg-background">
+          <ul id={listId} role="listbox" aria-label="Exercises" className="max-h-66 overflow-y-auto overscroll-contain">{found.map((choice, i) => (
+            <li key={choice.id} id={`${listId} ${i}`} role="option" aria-selected={i === at} className={cx("cursor-pointer border-b border-line px-3 py-2 last:border-0", i === at && "bg-panel")} onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); add(choice); }}>
+              <span className="flex items-baseline justify-between gap-3"><span className="font-medium">{title(choice.id)}</span><small className="shrink-0">{packName(choice.pack)}</small></span>
+              {choice.description && <small className="block truncate">{choice.description}</small>}
+            </li>
+          ))}</ul>
+          {!found.length && <p className="px-3 py-2 text-sm text-muted">No exercise in your packs fits that. You can turn on more packs, or make your own exercise, under Settings.</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -309,7 +342,7 @@ export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass,
         }} />
       )} />
 
-      <AddExercise definitions={definitions} onAdd={(exercise) => { setEntries([...entries, { exercise, sets: [{}] }]); setEditing(String(entries.length)); }} />
+      <AddExercise definitions={definitions} sport={session.sport} onAdd={(exercise) => { setEntries([...entries, { exercise, sets: [{}] }]); setEditing(String(entries.length)); }} />
 
       {aliases.map((a, i) => (
         <p className="text-sm" key={a.name}>

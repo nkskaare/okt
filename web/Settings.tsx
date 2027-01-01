@@ -4,7 +4,7 @@ import type { Pack } from "../src/core/types.ts";
 import { instantIn } from "../src/core/time.ts";
 import { api, timeZone, type Overview } from "./api.ts";
 import { NamedIcon, SportIcon } from "./SportIcon.tsx";
-import { iconOf, SPORT_ICONS, sportId, sportName } from "./sports.ts";
+import { iconOf, packName, SPORT_ICONS, sportId, sportName } from "./sports.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
 import { showDay, title, words } from "./show.ts";
 import { ThemePicker } from "./ThemePicker.tsx";
@@ -65,8 +65,6 @@ function SpeechStatus() {
     </>
   );
 }
-
-const packName = (pack: string) => (pack === "my" ? "Your own" : pack === "core" ? "Strength" : sportName(pack));
 
 function You({ overview: { height, bodyMass, dimensions }, busy, run, reload }: Props) {
   const [tall, setTall] = useState(height ?? undefined);

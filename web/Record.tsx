@@ -272,7 +272,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
           );
         })}
         {!all.length && !live.planned?.entries && <p className="py-8 text-muted">{live.location === "route" ? "Say anything worth noting, such as intervals or how it feels." : "Say each set when it is done, or everything at once."}</p>}
-        <AddExercise className="border-transparent bg-transparent pl-0" definitions={definitions} onAdd={(exercise) => setEntries([...(session.entries ?? []), { exercise, sets: [{}] }])} />
+        <AddExercise className="border-transparent bg-transparent pl-0" definitions={definitions} sport={session.sport} onAdd={(exercise) => setEntries([...(session.entries ?? []), { exercise, sets: [{}] }])} />
         <div ref={bottom} />
       </div>
 

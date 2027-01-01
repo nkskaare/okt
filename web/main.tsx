@@ -12,6 +12,7 @@ import type { Plan, StoredPlan, StoredSession } from "../src/core/types.ts";
 import type { View } from "../src/core/views.ts";
 import { api, Offline, reachable, type Overview } from "./api.ts";
 import { useLookForServer } from "./contact.ts";
+import { Guard } from "./Guard.tsx";
 import { useKept } from "./kept.ts";
 import { useLive } from "./live.ts";
 import { Logs } from "./Logs.tsx";
@@ -82,7 +83,8 @@ function App() {
   const [visit, setVisit] = useState(0);
   /** A new session that is over but not saved. */
   const [open, setOpen] = useKept<Open | null>("open", null);
-  const [editing, setEditing] = useState<Open | null>(null);
+  /** A saved session with changes that are not saved. */
+  const [editing, setEditing] = useKept<Open | null>("editing", null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const recording = useLive();
@@ -197,7 +199,7 @@ function App() {
       </header>
       {error && <p className={cx(errorText, "sticky top-11 z-10 mx-auto max-w-184 bg-background px-4 py-3")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
       {away && overview && !error && page === "record" && !recording.live && <p className={cx(hint, "mx-auto max-w-184 px-4 pt-4")} role="status">No contact with the server. You can record as usual, and save when it is back.</p>}
-      {!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
+      <Guard key={page} onDrop={logs && editing ? () => setEditing(null) : undefined}>{!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} logged={logged} reload={reload} />
         : page === "analytics" ? <Suspense><AnalyticsPage key={visit} overview={overview} logged={logged} run={run} onViews={saveViews} /></Suspense>
         : page === "plan" ? <Suspense><PlanPage {...planning} onDelete={deletePlan} /></Suspense>
@@ -209,7 +211,7 @@ function App() {
               onEdit={edit} onReading={reload} />
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
           : open ? <Review {...shared} knownTags={tags} done={done} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
-            : <Start {...shared} recording={recording} setOpen={setOpen} logged={logged} planned={plannedFor(overview.plans, done, today())} onPlanned={start} />}
+            : <Start {...shared} recording={recording} setOpen={setOpen} logged={logged} planned={plannedFor(overview.plans, done, today())} onPlanned={start} />}</Guard>
     </ChosenIcons>
   );
 }

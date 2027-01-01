@@ -15,7 +15,7 @@ export function sportId(text: string): string {
 }
 
 /** Letters to add, remove, change or swap to get from one word to the other. */
-function typos(a: string, b: string): number {
+export function typos(a: string, b: string): number {
   const rows = [Array.from({ length: b.length + 1 }, (_, j) => j)];
   for (let i = 1; i <= a.length; i++) {
     const row = [i];
@@ -114,3 +114,5 @@ export function iconOf(sport: string, chosen: Record<string, string> = {}): Spor
   const fits = (stem: string) => (WHOLE.has(stem) ? `_${id}_`.includes(`_${stem}_`) : `_${id}`.includes(`_${stem}`));
   return own ?? STEMS.find(([, stems]) => stems.split(" ").some(fits))?.[0] ?? "activity";
 }
+
+export const packName = (pack: string) => (pack === "my" ? "Your own" : pack === "core" ? "Strength" : sportName(pack));

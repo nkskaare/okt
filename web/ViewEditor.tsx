@@ -10,7 +10,7 @@ import { cx, hint, primary, quiet, section } from "./ui.ts";
 import { newId, PANELS } from "./views.ts";
 
 /** Those that would be the same twice. */
-const ONCE: Panel["kind"][] = ["totals", "pace", "readings"];
+const ONCE: Panel["kind"][] = ["totals", "usual", "pace", "readings"];
 
 const PILL = "relative flex min-h-11 items-center gap-1.5 rounded-full border border-muted pr-4 pl-3 has-checked:border-accent has-checked:bg-accent has-checked:text-on-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-accent";
 

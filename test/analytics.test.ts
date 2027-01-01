@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { vocabulary } from "open-exercise-specification";
-import { analyse, curveOf, oneRepMax, valueAt } from "../src/core/analytics.ts";
+import { analyse, curveOf, valueAt } from "../src/core/analytics.ts";
 import { Definitions } from "../src/core/definitions.ts";
+import { hardness, oneRepMax } from "../src/core/hard-sets.ts";
 import { readPack } from "../src/core/packs.ts";
 import type { Session, StoredMeasurement } from "../src/core/types.ts";
 import type { Slice } from "../src/core/views.ts";
@@ -88,7 +89,7 @@ test("strength over time, without warm-ups", () => {
   expect(metric(a, "core/back_squat", "best load")!.points[0]!.value).toBe(75);
   // A load is not something to add up on its own.
   expect(metric(a, "core/back_squat", "total load")).toBeUndefined();
-  expect(a.bodyParts.find((p) => p.part === "quads")).toEqual({ part: "quads", sets: { primary: 3, secondary: 0 }, load: { primary: 675, secondary: 0 } });
+  expect(a.bodyParts.find((p) => p.part === "quads")).toMatchObject({ part: "quads", sets: { primary: 3, secondary: 0 }, load: { primary: 675, secondary: 0 } });
   // The warm-up was lifted too.
   expect(a.totals.load).toBe(1275);
 });
@@ -136,4 +137,64 @@ test("bodyweight exercises count with the body weight of that day", () => {
   // The set without reps has nothing to leave out.
   expect(a.unknownLoads).toBe(1);
   expect(metric(a, "core/pull_up", "one_rep_max load")!.points.map((p) => p.value)).toEqual([90, 82 * (1 + 2 / 30)]);
+});
+
+const hard = (a: ReturnType<typeof run>, part: string) => a.bodyParts.find((p) => p.part === part)?.hard;
+const ASSUMED = hardness(2);
+
+test("a set counts by how close to failure it was", () => {
+  expect([hardness(0), hardness(5), hardness(10), hardness(-3)]).toEqual([1, 0.5, 0.25, 1]);
+  // The best is 120, so 30 were possible at 60, and 10 at 90.
+  const a = run([squat("2026-12-28", { reps: 10, load: 90 }, { reps: 25, load: 60 }, { reps: 5, load: 90 })]);
+  expect(hard(a, "quads")!.primary).toBeCloseTo(2);
+  expect(hard(a, "hamstrings")).toEqual({ primary: 0, secondary: expect.closeTo(1) });
+  expect(a.hardSets).toEqual({ sets: 3, assumed: 0 });
+});
+
+test("the best lift is from the 12 weeks up to the set", () => {
+  const quads = (...before: string[]) => hard(run([...before.map((d) => squat(d, { reps: 10, load: 90 })), squat("2026-12-28", { reps: 5, load: 90 })], { period: { from: "2026-12-28", to: "2026-12-29" } }), "quads")!.primary;
+  expect(quads("2026-10-05")).toBeCloseTo(0.5);
+  expect(quads("2026-10-04")).toBeCloseTo(1);
+  // A later record changes nothing.
+  expect(quads("2026-12-29")).toBeCloseTo(2);
+  // Nor does looking at one sport hide a best from another.
+  const other = { ...squat("2026-12-20", { reps: 10, load: 90 }), sport: "crossfit" };
+  expect(hard(run([other, squat("2026-12-28", { reps: 5, load: 90 })], { sports: ["strength"] }), "quads")!.primary).toBeCloseTo(0.5);
+});
+
+test("what cannot be judged is assumed, and endurance is not in sets", () => {
+  const one = (exercise: string, ...sets: Record<string, number | string>[]) => run([{ start: "2026-12-28", entries: [{ exercise, sets }] }]);
+  // Without a body weight, the load of a pull-up is unknown.
+  expect(hard(one("core/pull_up", { reps: 8 }), "lats")!.primary).toBe(ASSUMED);
+  expect(one("core/pull_up", { reps: 8 }).hardSets).toEqual({ sets: 1, assumed: 1 });
+  expect(hard(one("climbing/boulder", { grade: "6A" }), "forearms")!.primary).toBe(ASSUMED);
+  expect(hard(one("core/iron_cross", { duration: 10 }), "chest") ?? hard(one("core/iron_cross", { duration: 10 }), "lats")).toBeDefined();
+  for (const [exercise, set] of [["running/run", { distance: 10000, duration: 3000 }], ["football/match", { duration: 3600 }], ["football/match", {}], ["alpine_skiing/ski", { slope: "red" }]] as const) {
+    const a = one(exercise, set);
+    expect(a.hardSets.sets).toBe(0);
+    expect(hard(a, "quads")).toEqual({ primary: 0, secondary: 0 });
+  }
+  // One leg at a time is one set for both together.
+  const leg = (...sides: string[]) => hard(one("core/leg_extension", ...sides.map((side) => ({ reps: 10, load: 20, side }))), "quads")!.primary;
+  expect([leg("both"), leg("left", "right"), leg("left")]).toEqual([1, 1, 0.5]);
+});
+
+test("the last 7 days against what is usual", () => {
+  const sets = (start: string, n: number, exercise = "core/leg_extension") => ({ start, sport: "strength", entries: [{ exercise, sets: Array.from({ length: n }, () => ({ reps: 10, load: 20 })) }] });
+  // Today is Wednesday the 30th, so the last 7 days start on the 24th.
+  const before = ["2026-12-23", "2026-12-16", "2026-12-09", "2026-12-02"];
+  const quads = (recent: number, usual: number[], start = "2026-11-26") => run([sets(start, 0), ...before.map((d, i) => sets(d, usual[i]!)), sets("2026-12-24", recent)].filter((s) => s.entries[0]!.sets.length || s.start === start)).usual;
+  const of = (...given: Parameters<typeof quads>) => quads(...given).parts.find((p) => p.part === "quads");
+  expect(quads(5, [5, 5, 5, 5])).toMatchObject({ weeks: 4 });
+  expect(of(5, [5, 5, 5, 5])).toEqual({ part: "quads", recent: 5, usual: 5, low: 4, high: 6, is: "usual" });
+  // Even training has some room, and uneven training more.
+  expect([of(6, [5, 5, 5, 5])!.is, of(7, [5, 5, 5, 5])!.is, of(3, [5, 5, 5, 5])!.is]).toEqual(["usual", "more", "less"]);
+  expect(of(9, [2, 10, 5, 6])!.is).toBe("more");
+  expect(of(8, [2, 10, 5, 6])!.is).toBe("usual");
+  // Nothing at all lately is less than usual, and something new is more.
+  expect(of(0, [5, 5, 5, 5])).toMatchObject({ recent: 0, is: "less" });
+  expect(of(5, [0, 0, 0, 0])).toMatchObject({ usual: 0, is: "more" });
+  // A day short of 4 whole weeks before.
+  expect(quads(5, [5, 5, 5, 5], "2026-11-27")).toEqual({ weeks: 3, parts: [] });
+  expect(run([]).usual).toEqual({ weeks: 0, parts: [] });
 });

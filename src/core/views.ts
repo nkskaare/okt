@@ -16,7 +16,8 @@ export const Bucket = z.enum(["week", "month"]);
 const Panel = z.discriminatedUnion("kind", [
   z.strictObject({ id, kind: z.literal("totals") }),
   z.strictObject({ id, kind: z.literal("over_time"), sum: z.enum(["sessions", "time", "distance", "load"]).optional(), together: z.boolean().optional() }),
-  z.strictObject({ id, kind: z.literal("body"), measure: z.enum(["sets", "load"]).optional(), secondary: z.boolean().optional() }),
+  z.strictObject({ id, kind: z.literal("body"), measure: z.enum(["hard", "sets", "load"]).optional(), secondary: z.boolean().optional() }),
+  z.strictObject({ id, kind: z.literal("usual") }),
   z.strictObject({ id, kind: z.literal("exercise"), exercise: name.optional(), metric: name.optional() }),
   z.strictObject({ id, kind: z.literal("pace") }),
   z.strictObject({ id, kind: z.literal("readings") }),

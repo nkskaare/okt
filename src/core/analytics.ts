@@ -1,4 +1,5 @@
 import type { Definitions } from "./definitions.ts";
+import { againstUsual, oneRepMax, workIn, workingEntries, type Trained, type Usual } from "./hard-sets.ts";
 import { shareOf } from "./load.ts";
 import type { Specification } from "./ports.ts";
 import { flatEntries } from "./sets.ts";
@@ -7,8 +8,8 @@ import { addDays, daysBetween, mondayOf } from "./time.ts";
 import { dimensionOf } from "./units.ts";
 import type { Slice } from "./views.ts";
 
-// Facts and simple sums. Every number can be traced to logged sets, and nothing
-// here is stored. Which values may be added together is the vocabulary's to say.
+// Facts and simple sums, and the estimates in hard-sets.ts. Every number can be
+// traced to logged sets, and nothing here is stored. Which values may be added together is the vocabulary's to say.
 
 /** The sums that make sense for any sport. Metres, seconds and kilos. */
 export interface Sums {
@@ -33,11 +34,6 @@ export interface Metric {
   /** One per session, oldest first. */
   points: { date: string; session: string; value: number }[];
 }
-/** For exercises that mainly train a body part, and for those that also do. */
-export interface Trained {
-  primary: number;
-  secondary: number;
-}
 export interface Analytics {
   from: string;
   to: string;
@@ -54,7 +50,11 @@ export interface Analytics {
   /** Seconds per kilometre against average heart rate, for sessions with both. */
   paces: { sport: string; points: { date: string; session: string; pace: number; heartRate: number }[] }[];
   /** Sets and kilos lifted without warm-ups, by body part. */
-  bodyParts: { part: string; sets: Trained; load: Trained }[];
+  bodyParts: { part: string; sets: Trained; load: Trained; hard: Trained }[];
+  /** All sets behind the hard sets, and those where the repetitions left were assumed. */
+  hardSets: { sets: number; assumed: number };
+  /** Hard sets in the last 7 days, whatever the period is. */
+  usual: Usual;
   /** `mean` is of the 7 days up to each reading. */
   readings: { dimension: string; points: { at: string; value: number; mean: number }[] }[];
 }
@@ -69,12 +69,6 @@ const add = (to: Sums, sums: Sums) => {
 const amount = (set: PerformedSet, field: string) => (typeof set[field] === "number" ? set[field] as number : undefined);
 /** With "both", the numbers are per side. */
 const sides = (set: PerformedSet) => (set.side === "both" ? 2 : 1);
-
-/** Epley's formula. Above 12 repetitions it says little, so those sets are left out. */
-export function oneRepMax(load: number, reps: number): number | null {
-  if (load <= 0 || reps < 1 || reps > 12) return null;
-  return reps === 1 ? load : load * (1 + reps / 30);
-}
 
 /** Kilograms in one set of an exercise. Null if it is not known. */
 type LoadOf = (exercise: string, set: PerformedSet) => number | null;
@@ -180,7 +174,8 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
   const { period } = slice;
   const to = typeof period === "object" && period.to && period.to < today ? period.to : today;
   const dayOf = (s: StoredSession) => s.session.start.slice(0, 10);
-  const dated = sessions.filter((s) => dayOf(s) <= to && (!slice.sports.length || slice.sports.includes(s.session.sport ?? ""))).sort((a, b) => (a.session.start < b.session.start ? -1 : 1));
+  const until = sessions.filter((s) => dayOf(s) <= to).sort((a, b) => (a.session.start < b.session.start ? -1 : 1));
+  const dated = until.filter((s) => !slice.sports.length || slice.sports.includes(s.session.sport ?? ""));
   const taken = measurements.filter((m) => m.measurement.at.slice(0, 10) <= to).sort((a, b) => Date.parse(a.measurement.at) - Date.parse(b.measurement.at));
   // Readings have no sport, so they do not stretch the time shown for one.
   const firstReading = slice.sports.length && dated.length ? undefined : taken[0]?.measurement.at.slice(0, 10);
@@ -191,6 +186,18 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
   const bucketOf = (date: string) => (bucket === "week" ? mondayOf(date) : `${date.slice(0, 7)}-01`);
   const buckets: string[] = [];
   for (let at = bucketOf(from); at <= to; at = bucket === "week" ? addDays(at, 7) : bucketOf(addDays(at, 32))) buckets.push(at);
+
+  const loadsOf = (stored: StoredSession): LoadOf => {
+    const definitions = definitionsOf(stored.logId);
+    const bodyMass = bodyMassAt(stored.session.start, taken);
+    return (id, set) => {
+      const exercise = definitions.exercise(id);
+      return exercise ? loadOf(exercise, set, { bodyweight: shareOf(id), bodyMass }) : null;
+    };
+  };
+  // A best lift counts whatever sport it was in.
+  const work = workIn(until, definitionsOf, loadsOf);
+  const hardSets = { sets: 0, assumed: 0 };
 
   const totals = none();
   let unknownLoads = 0;
@@ -206,10 +213,7 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
     if (date < from && (!before || date < beforeFrom)) continue;
     const definitions = definitionsOf(stored.logId);
     const bodyMass = bodyMassAt(stored.session.start, taken);
-    const load: LoadOf = (id, set) => {
-      const exercise = definitions.exercise(id);
-      return exercise ? loadOf(exercise, set, { bodyweight: shareOf(id), bodyMass }) : null;
-    };
+    const load = loadsOf(stored);
     const sums = sumsOf(stored, definitions, load);
     if (date < from) {
       add(before!, sums);
@@ -225,7 +229,7 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
     const pulse = paceAndPulse(stored);
     if (pulse) paces.set(sport, [...(paces.get(sport) ?? []), { date, session: stored.id, ...pulse }]);
 
-    const byExercise = Map.groupBy(flatEntries(stored.session.entries).filter((e) => !e.tags?.includes("warmup")), (e) => e.exercise);
+    const byExercise = Map.groupBy(workingEntries(stored), (e) => e.exercise);
     for (const [exercise, entries] of byExercise) {
       if (!exercises.has(exercise)) exercises.set(exercise, { sessions: 0, metrics: new Map() });
       const known = exercises.get(exercise)!;
@@ -242,17 +246,25 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
       const lifted = sets.reduce((n, s) => n + liftedIn(s, load(exercise, s)), 0);
       for (const [key, names] of [["primary", primary], ["secondary", secondary]] as const) {
         for (const part of names) {
-          if (!parts.has(part)) parts.set(part, { sets: { primary: 0, secondary: 0 }, load: { primary: 0, secondary: 0 } });
+          if (!parts.has(part)) parts.set(part, { sets: { primary: 0, secondary: 0 }, load: { primary: 0, secondary: 0 }, hard: { primary: 0, secondary: 0 } });
           parts.get(part)!.sets[key] += sets.length;
           parts.get(part)!.load[key] += lifted;
         }
       }
     }
+    const done = work.get(stored.id)!;
+    hardSets.sets += done.sets;
+    hardSets.assumed += done.assumed;
+    for (const [part, { primary, secondary }] of done.parts) {
+      parts.get(part)!.hard.primary += primary;
+      parts.get(part)!.hard.secondary += secondary;
+    }
   }
 
   const readings = Map.groupBy(taken.filter((m) => m.measurement.at.slice(0, 10) >= from), (m) => m.measurement.dimension);
   return {
-    from, to, bucket, buckets, totals, unknownLoads, before,
+    from, to, bucket, buckets, totals, unknownLoads, before, hardSets,
+    usual: againstUsual(dated.map((s) => ({ date: dayOf(s), work: work.get(s.id)! })), to),
     sports: [...sports].map(([sport, s]) => ({ sport, ...s })).sort((a, b) => b.total.sessions - a.total.sessions || (a.sport < b.sport ? -1 : 1)),
     exercises: [...exercises].map(([exercise, e]) => ({ exercise, sessions: e.sessions, metrics: [...e.metrics.values()] }))
       .sort((a, b) => b.sessions - a.sessions || (a.exercise < b.exercise ? -1 : 1)),

@@ -192,12 +192,27 @@ Views are stored on the server, so they are the same on every device. The charts
 - sessions, time, distance and load lifted, next to the same number of days before
 
 - each week or month, by sport or together
-- the body from the front and back, coloured by sets or load lifted. Main and also trained are kept apart, since the packs do not say how much an exercise trains each
+- the body from the front and back, coloured by [hard sets](#hard-sets), sets or load lifted. For the last two, main and also trained are kept apart, since the packs do not say how much an exercise trains each
+- the last 7 days compared with what is usual for you, by body part
 - one exercise over time, such as estimated one-rep max (bodyweight exercises use your latest weight), pace, total reps or hardest grade
 - pace against average heart rate
 - readings with their 7 day mean
 
 Which numbers are offered follows from the fields in the exercise packs, so your own exercises work too. Everything is calculated from the logs when you open the page, in `src/core/analytics.ts`, and nothing calculated is stored. The charts are drawn with [Observable Plot](https://observablehq.com/plot/), which is built on D3. A session with a watch file also shows its curves, such as heart rate, and marks when each set was finished.
+
+#### Hard sets
+
+Kilos cannot be compared between a leg press and a lateral raise, and an easy set is not a hard one. Hard sets can be added together. They are estimates:
+
+- A set to failure counts as 1, and half as much for every 5 reps you had left.
+- Reps left are worked out from the load, the reps and your best estimated one-rep max of that exercise in the 12 weeks up to the set. With a best of 100 kg, about 7.5 reps are possible at 80 kg, so a set of 5 counts as 0.71. If you never go close to failure, your best is set too low, and your sets count as harder than they were.
+- If the load, the reps or the best is not known, 2 reps left are assumed, and the chart says for how many sets.
+- Body parts the exercise also trains get half. A set with one arm or leg counts half.
+- Warm-ups and endurance are not in it. The load of a run depends on heart rate and time, not on sets.
+
+**Compared with usual** sets the last 7 days against up to 12 weeks before, and needs at least 4. Usual is the middle week (the median), and the range that 8 of 10 weeks are within, with room for at least a fifth and one set more or less. It shows what has changed. It does not predict injuries.
+
+The numbers behind this are at the top of `src/core/hard-sets.ts`.
 
 ### Exercise packs
 

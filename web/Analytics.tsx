@@ -5,7 +5,7 @@ import type { Analytics, Metric, Sum } from "../src/core/analytics.ts";
 import { shareOf } from "../src/core/load.ts";
 import type { Panel, Period, View } from "../src/core/views.ts";
 import { api, type Overview } from "./api.ts";
-import { Body } from "./Body.tsx";
+import { Body, UsualBody } from "./Body.tsx";
 import { Chart, INK, Numbers, PlotView, TIP, type Point } from "./Chart.tsx";
 import { Labelled } from "./Editor.tsx";
 import { IconButton } from "./IconButton.tsx";
@@ -120,6 +120,8 @@ function Content({ a, view, overview, onPanel }: { a: Analytics; view: View; ove
       case "totals": return <Totals key={panel.id} a={a} />;
       case "over_time": return a.sports.length > 0 && <PerBucket key={panel.id} a={a} panel={panel} onPanel={onPanel} />;
       case "body": return a.sports.length > 0 && <Body key={panel.id} a={a} panel={panel} onPanel={onPanel} />;
+      // Says nothing about a sport such as running.
+      case "usual": return (a.hardSets.sets > 0 || a.usual.parts.length > 0) && <UsualBody key={panel.id} usual={a.usual} to={a.to} />;
       case "exercise": return (panel.exercise || a.exercises.some((e) => e.metrics.length)) && <Exercises key={panel.id} a={a} panel={panel} onPanel={onPanel} overview={overview} x={x} />;
       case "pace": return a.paces.filter((p) => p.points.length > 1).map(({ sport, points }) => <Pace key={`${panel.id} ${sport}`} sport={sport} points={points} to={a.to} />);
       case "readings": return a.readings.map((r) => <Reading key={`${panel.id} ${r.dimension}`} {...r} overview={overview} x={x} />);

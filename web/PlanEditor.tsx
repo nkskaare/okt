@@ -3,6 +3,7 @@ import { Check, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { Line } from "../src/core/interpret.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { asId, clashes, contentsOf, dateOf, freeId, isInTurn, except as skipping, lastDate, rangeOf, repeats, sessionsOf, WEEKDAYS, withSessions, type Exception, type Occurrence, type Schedule } from "../src/core/plans.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget, type Target } from "../src/core/targets.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
@@ -295,7 +296,7 @@ export function PlanReview({ open, setOpen, overview, definitions, busy, run, on
         {sessions.map((s, i) => (
           <article key={i} className="grid gap-2 border-b border-line pb-4">
             <header className={heading}>
-              <div><h3>{/^session(_\d+)?$/.test(s.id) ? "Session" : title(s.id)}</h3><p className={hint}>{[whenText(plan, s), planFacts(s, dimensions)].filter(Boolean).join(" · ")}</p></div>
+              <div><h3 className="flex items-center gap-2"><SportIcon sport={s.sport} />{/^session(_\d+)?$/.test(s.id) ? "Session" : title(s.id)}</h3><p className={hint}>{[whenText(plan, s), planFacts(s, dimensions)].filter(Boolean).join(" · ")}</p></div>
               <div className="whitespace-nowrap text-muted">
                 <IconButton icon={Trash2} size={18} label={`Remove ${title(s.id)}`} onClick={() => { setSessions(replaceAt(sessions, i, null)); setEditing(null); }} />
                 {editing === i ? <IconButton icon={Check} className="text-accent" label={`Done with ${title(s.id)}`} onClick={() => setEditing(null)} /> : <IconButton icon={Pencil} size={18} label={`Edit ${title(s.id)}`} onClick={() => setEditing(i)} />}

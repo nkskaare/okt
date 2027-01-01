@@ -118,6 +118,11 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
     await diary.setHeight(z.object({ height: z.number().nullable() }).parse(await c.req.json()).height);
     return c.body(null, 204);
   });
+  app.put("/api/sport-icons", async (c) => {
+    const { sport, icon } = z.object({ sport: z.string().min(1).max(200), icon: z.string().regex(/^[a-z0-9-]{1,50}$/).nullable() }).parse(await c.req.json());
+    await diary.setSportIcon(sport, icon);
+    return c.body(null, 204);
+  });
   app.put("/api/views", async (c) => {
     await diary.setViews(z.object({ views: Views }).parse(await c.req.json()).views);
     return c.body(null, 204);

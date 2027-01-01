@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { sportId, sportName, suggestSports } from "../web/sports.ts";
+import { sportId, sportName, suggestSports, iconOf } from "../web/sports.ts";
 
 const logged = ["running", "strength", "strength", "ultimate_frisbee"];
 
@@ -25,4 +25,15 @@ test("one spelling is stored", () => {
   expect(sportId("Cross-country skiing")).toBe("x_country_skiing");
   expect(sportId(sportName("x_country_skiing"))).toBe("x_country_skiing");
   expect(sportName(sportId("Fjellklatring på øya"))).toBe("Fjellklatring på øya");
+});
+
+test("a sport gets an icon from its name, whatever it is called", () => {
+  const icons = (...sports: string[]) => sports.map((s) => iconOf(s));
+  expect(icons("running", "Trail running", "løping", "strength", "football", "American football", "table tennis", "x_country_skiing", "skiing", "ski touring")).toEqual(
+    ["person-running", "person-running", "person-running", "dumbbell", "football", "rugby-ball", "table-tennis", "snowflake", "snowflake", "mountain-snow"]);
+  expect(icons("rowing", "boxing", "kickboxing", "bikram yoga", "skateboarding", "growing", "underwater chess", "constructor")).toEqual(
+    ["kayak", "boxing-glove", "boxing-glove", "person-arms-spread", "activity", "activity", "activity", "activity"]);
+  expect(iconOf("Trail Running", { trail_running: "trees" })).toBe("trees");
+  // An icon this version does not have.
+  expect(iconOf("running", { running: "gone" })).toBe("person-running");
 });

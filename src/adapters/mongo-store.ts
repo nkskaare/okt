@@ -31,6 +31,11 @@ interface ViewsDoc {
   _id: "views";
   views: View[];
 }
+/** A list, since a sport can have any name and a field cannot. */
+interface SportIconsDoc {
+  _id: "sportIcons";
+  icons: { sport: string; icon: string }[];
+}
 interface AliasDoc extends Alias {
   _id: string;
 }
@@ -54,7 +59,7 @@ export class MongoStore implements DiaryStore {
   private readonly fileDocs: Collection<FileDoc>;
   private readonly measurementDocs: Collection<MeasurementDoc>;
   private readonly planDocs: Collection<PlanDoc>;
-  private readonly settingDocs: Collection<PacksOffDoc | HeightDoc | ViewsDoc>;
+  private readonly settingDocs: Collection<PacksOffDoc | HeightDoc | ViewsDoc | SportIconsDoc>;
 
   private constructor(client: MongoClient) {
     this.client = client;
@@ -107,6 +112,14 @@ export class MongoStore implements DiaryStore {
   async views() {
     const doc = await this.settingDocs.findOne({ _id: "views" }) as ViewsDoc | null;
     return doc?.views ?? null;
+  }
+  async sportIcons() {
+    const doc = await this.settingDocs.findOne({ _id: "sportIcons" }) as SportIconsDoc | null;
+    return Object.fromEntries((doc?.icons ?? []).map(({ sport, icon }) => [sport, icon]));
+  }
+  async setSportIcon(sport: string, icon: string | null) {
+    const others = { $filter: { input: { $ifNull: ["$icons", []] }, cond: { $ne: ["$$this.sport", { $literal: sport }] } } };
+    await this.settingDocs.updateOne({ _id: "sportIcons" }, [{ $set: { icons: { $concatArrays: [others, icon === null ? [] : [{ $literal: { sport, icon } }]] } } }], { upsert: true });
   }
   async setViews(views: View[]) {
     await this.settingDocs.updateOne({ _id: "views" }, { $set: { views } }, { upsert: true });

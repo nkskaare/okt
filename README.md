@@ -169,6 +169,8 @@ If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 
 ### Analytics
 
+A sport can be called anything. The app gives it an icon from its name, in English or Norwegian, and you can choose another under **Settings**, where every sport in your sessions and plans is listed.
+
 **Analytics** has a tab for everything and one for each of the sports you do most. Each tab is a view with its own period: 4 weeks, 3 months (13 whole weeks), a year, everything or the dates you choose. With the buttons beside the tabs you can add, change, move and delete views, and choose for each:
 
 - which sports it is about, such as all kinds of skiing in one
@@ -218,7 +220,7 @@ docker compose exec -T mongo mongorestore --archive --gzip < backup.archive
 | `aliases` | Name you taught it | Yes |
 | `recordings` | Watch file: its samples in stored units, one list per dimension | Never. Deleted with its session, or later if the draft was not saved within a day |
 | `files` | Watch file, exactly as it came | As above |
-| `settings` | Setting, such as the packs that are off or the views in Analytics | Yes |
+| `settings` | Setting, such as the packs that are off, the icons you chose for sports, or the views in Analytics | Yes |
 | `measurements` | Single reading, as in the spec, under `measurement` | Yes |
 
 Sessions are plain documents, so MongoDB can query them directly. Total reps per exercise, for example:

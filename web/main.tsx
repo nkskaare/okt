@@ -16,6 +16,7 @@ import { useKept } from "./kept.ts";
 import { useLive } from "./live.ts";
 import { Logs } from "./Logs.tsx";
 import { Clock, LiveScreen, Start } from "./Record.tsx";
+import { ChosenIcons } from "./SportIcon.tsx";
 import { donePlanned, plannedFor, startPlanned, today, type Planned } from "./planning.ts";
 import { Review, type Open } from "./Review.tsx";
 import { Settings } from "./Settings.tsx";
@@ -177,7 +178,7 @@ function App() {
     location.hash = "#logs";
   };
   return (
-    <>
+    <ChosenIcons value={overview?.sportIcons ?? {}}>
       <header className="sticky top-0 z-10 flex min-h-11 items-center justify-between border-b border-line bg-background pr-1 text-sm">
         <nav aria-label="Mode" className="flex self-stretch">
           <a className={TAB} href="#record" aria-current={page === "record" ? "page" : undefined}>Record</a>
@@ -193,7 +194,7 @@ function App() {
       {error && <p className={cx(errorText, "sticky top-11 z-10 mx-auto max-w-184 bg-background px-4 py-3")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
       {away && overview && !error && page === "record" && !recording.live && <p className={cx(hint, "mx-auto max-w-184 px-4 pt-4")} role="status">No contact with the server. You can record as usual, and save when it is back.</p>}
       {!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
-        : page === "settings" ? <Settings {...shared} reload={reload} />
+        : page === "settings" ? <Settings {...shared} logged={logged} reload={reload} />
         : page === "analytics" ? <Suspense><AnalyticsPage key={visit} overview={overview} logged={logged} run={run} onViews={saveViews} /></Suspense>
         : page === "plan" ? <Suspense><PlanPage {...shared} logged={done} definitionsFor={definitionsFor} onPlan={savePlan} onDelete={deletePlan} onStart={start}
           onDone={(item) => toRecord(() => setOpen(donePlanned(item, item.date ?? today())))} /></Suspense>
@@ -205,7 +206,7 @@ function App() {
         ) : recording.live ? <LiveScreen {...shared} recording={recording} definitions={definitionsOf()} setOpen={setOpen} places={places} />
           : open ? <Review {...shared} knownTags={tags} done={done} open={open} setOpen={setOpen} definitions={definitionsOf()} onSaved={saved} />
             : <Start {...shared} recording={recording} setOpen={setOpen} logged={logged} planned={plannedFor(overview.plans, done, today())} onPlanned={start} />}
-    </>
+    </ChosenIcons>
   );
 }
 

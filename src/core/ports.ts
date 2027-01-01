@@ -18,6 +18,10 @@ export interface DiaryStore {
   /** What Analytics shows. Null until something is chosen. */
   views(): Promise<View[] | null>;
   setViews(views: View[]): Promise<void>;
+  /** Icons the user chose, by sport. */
+  sportIcons(): Promise<Record<string, string>>;
+  /** Null to forget it. */
+  setSportIcon(sport: string, icon: string | null): Promise<void>;
   logs(): Promise<Log[]>;
   /** Does nothing if the log exists. */
   addLog(log: Log): Promise<void>;

@@ -54,3 +54,60 @@ export function suggestSports(text: string, logged: string[]): Suggestions {
   const close = names.map(({ sport, name }) => ({ sport, off: typos(id, name) })).filter(({ off }) => off <= allowed).sort((a, b) => a.off - b.off);
   return { matches, meant: matches.length ? null : close[0]?.sport ?? null, isNew: !matches.length && !close.length };
 }
+
+/** Icons a sport can have, by their name in Lucide. */
+export const SPORT_ICONS = [
+  "person-running", "person-walking", "footprints", "sport-shoe", "person-cycling", "person-swimming", "waves", "ball-wave", "kayak", "sailboat", "big-wave",
+  "dumbbell", "biceps-flexed", "weight", "zap", "flame", "timer", "heart-pulse", "mountain", "mountain-snow", "snowflake", "cable-car", "ice-skate", "trees", "tent-tree", "route",
+  "football", "goal", "rugby-ball", "volleyball", "basketball", "baseball", "tennis-ball", "table-tennis", "golf-ball", "bowling",
+  "boxing-glove", "hand-fist", "swords", "bow-arrow", "target", "person-arms-spread", "flower", "music", "fishing-rod", "trophy", "activity",
+] as const;
+export type SportIconName = (typeof SPORT_ICONS)[number];
+
+/** How words in the name of a sport begin, in English and Norwegian. The first that fits decides. */
+const STEMS: [SportIconName, string][] = [
+  ["rugby-ball", "american_football amerikansk_fotball rugby"],
+  ["table-tennis", "table_tennis ping_pong bordtennis"],
+  ["volleyball", "volley beach_volley sandvolley"],
+  ["ball-wave", "water_polo vannpolo"],
+  ["ice-skate", "skating figure_skat speed_skat rollerblad inline ice_hockey ishockey skøyt"],
+  ["mountain-snow", "alpin downhill_ski ski_tour backcountry slalom telemark toppt freeride randon"],
+  ["snowflake", "x_country cross_country_ski ski skiing snowboard langrenn biathlon skiskyting"],
+  ["route", "orienteer orienter"],
+  ["person-cycling", "cycl bike biking spinning sykl sykkel mtb"],
+  ["person-swimming", "swim svøm"],
+  ["kayak", "kayak canoe paddl row rowing packraft kajakk kano padl ro roing romaskin"],
+  ["big-wave", "surf kitesurf windsurf wakeboard"],
+  ["sailboat", "sail seil"],
+  ["mountain", "climb boulder mountaineer klatr buldr tindeb"],
+  ["person-running", "run jog løp triathlon triatlon"],
+  ["footprints", "hik trek backpack fottur tur fjelltur"],
+  ["person-walking", "walk gå gange"],
+  ["person-arms-spread", "yoga pilates mobil stretch tøy gymnast turn calisthenic bevegelighet"],
+  ["dumbbell", "strength weight gym powerlift bodybuild lift styrke vektløft"],
+  ["zap", "crossfit hiit circuit interval sirkel"],
+  ["football", "football soccer futsal fotball"],
+  ["goal", "handball hockey floorball bandy håndball innebandy landhockey"],
+  ["basketball", "basket netball"],
+  ["baseball", "baseball softball cricket"],
+  ["tennis-ball", "tennis padel paddle_tennis badminton squash pickleball"],
+  ["golf-ball", "golf disc_golf"],
+  ["bowling", "bowl"],
+  ["boxing-glove", "box boxing kickbox boks muay"],
+  ["hand-fist", "judo karate taekwondo jiu mma wrestl martial aikido bryt kampsport bjj"],
+  ["swords", "fenc fekt"],
+  ["bow-arrow", "arch bueskyt"],
+  ["target", "shoot dart skyt"],
+  ["music", "danc dans ballet ballett zumba"],
+  ["fishing-rod", "fish fisk"],
+  ["heart-pulse", "cardio kondisjon aerobic"],
+];
+const WHOLE = new Set(["ro", "gå", "tur", "ski", "row", "turn", "gange", "box", "kano"]);
+
+/** The one that was chosen, or else the one that goes with the name. A sport can be called anything, so many get the general one. */
+export function iconOf(sport: string, chosen: Record<string, string> = {}): SportIconName {
+  const id = sportId(sport);
+  const own = Object.hasOwn(chosen, id) ? SPORT_ICONS.find((i) => i === chosen[id]) : undefined;
+  const fits = (stem: string) => (WHOLE.has(stem) ? `_${id}_`.includes(`_${stem}_`) : `_${id}`.includes(`_${stem}`));
+  return own ?? STEMS.find(([, stems]) => stems.split(" ").some(fits))?.[0] ?? "activity";
+}

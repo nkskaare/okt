@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, CircleCheck, FileText, MessageSquareText, Pe
 import type { Definitions } from "../src/core/definitions.ts";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Line } from "../src/core/interpret.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { activeIn, addSession, agenda, asId, changesBetween, changeSession, dateOf, dayOf, editions, endPlan, isInTurn, lastDate, moveSession, nextInTurn, occurrences, planAgain, repeats, sessionsOf, shiftPlan, skipDates, skipSession, summaryOf, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
 import type { Dimensions, Goal, Plan, PlanExerciseEntry, PlanSession, PlanVersion, StoredPlan } from "../src/core/types.ts";
@@ -212,7 +213,7 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
   return (
     <article className="min-w-0">
       <button className="flex w-full items-center justify-between gap-3 border-transparent bg-transparent p-0 text-left" aria-expanded={open} onClick={onOpen}>
-        <span className="min-w-0"><strong className="font-medium">{name}</strong>
+        <span className="min-w-0"><span className="flex items-center gap-2"><SportIcon sport={session.sport} size={18} /><strong className="font-medium">{name}</strong></span>
           <span className={cx(hint, "block")}>{[planFacts(session, dimensions), exercisesIn(session)].filter(Boolean).join(" · ")}</span></span>
         {done ? <span className="flex shrink-0 items-center gap-1 text-sm text-accent"><CircleCheck size={18} aria-hidden="true" />Done</span> : date < now && <span className={cx(tag, "shrink-0")}>Not done</span>}
       </button>
@@ -298,7 +299,7 @@ function InTurn({ overview, logged, busy, onStart, onDone, save }: Props & { sav
             <h2>{title(plan.plan)}, in turn</h2>
             <ul className="grid gap-2">{sessionsOf(plan).filter(isInTurn).map((session) => (
               <li key={session.id} className="flex items-center justify-between gap-3">
-                <div className="min-w-0"><span className="font-medium">{title(session.id)}</span>{session === next && <span className={cx(tag, "ml-2")}>next</span>}
+                <div className="min-w-0"><span className="flex items-center gap-2"><SportIcon sport={session.sport} size={18} /><span className="font-medium">{title(session.id)}</span>{session === next && <span className={tag}>next</span>}</span>
                   <span className={cx(hint, "block")}>{[planFacts(session, overview.dimensions), exercisesIn(session)].filter(Boolean).join(" · ")}</span></div>
                 <div className="flex shrink-0 gap-2"><button className={quiet} disabled={!!busy} onClick={() => onDone({ plan, session })}>Already done</button>
                   <button className={session === next ? primary : undefined} disabled={!!busy} aria-label={`Start ${title(session.id)}`} onClick={() => onStart({ plan, session })}>Start</button></div>
@@ -453,7 +454,7 @@ function PlanCard({ stored, save, onEdit, onDelete, busy, run, overview, definit
       {facts && <p className={hint}>{facts.replace(/^./, (c) => c.toUpperCase())}</p>}
       {plan.description && <p className="text-sm">{plan.description}</p>}
       {plan.blocks && <p className="text-sm">Made of {plan.blocks.map((b) => title(b)).join(", ")}, in that order.</p>}
-      {plan.sessions && <ul className="text-sm">{plan.sessions.map((s) => <li key={s.id}>{title(s.id)}: {whenText(plan, s)}</li>)}</ul>}
+      {plan.sessions && <ul className="text-sm">{plan.sessions.map((s) => <li key={s.id} className="flex gap-2"><span className="grid h-5 w-4 shrink-0 place-items-center text-muted"><SportIcon sport={s.sport} size={16} /></span><span>{title(s.id)}: {whenText(plan, s)}</span></li>)}</ul>}
       {plan.goals && <ul className="text-sm" aria-label="Goals">{plan.goals.map((g) => <li key={g.id}>Goal: {showGoal(g, plan, definitionsFor(plan.packs), overview.dimensions)}</li>)}</ul>}
       <div className="flex flex-wrap gap-2"><button disabled={!!busy} onClick={onEdit}>Edit plan</button>
         {plan.start && plan.start <= today() && (!end || end > today()) && <button disabled={!!busy} onClick={() => void save(stored, `${title(plan.plan)} ends today.`, (p) => endPlan(p, today()))}>End it today</button>}<button disabled={!!busy} onClick={onDelete}>Delete</button></div>

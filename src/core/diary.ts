@@ -119,6 +119,7 @@ export class Diary {
       pins: await this.pinsOf(undefined, packs),
       packsOff: await this.outside.store.packsOff(),
       views: await this.outside.store.views(),
+      sportIcons: await this.outside.store.sportIcons(),
       height: await this.outside.store.height(),
       bodyMass: await this.latestBodyMass(),
       logs: await this.outside.store.logs(),
@@ -443,6 +444,7 @@ export class Diary {
     await this.outside.store.setPackOff(name, !on);
   }
 
+  setSportIcon = (sport: string, icon: string | null): Promise<void> => this.outside.store.setSportIcon(sport, icon);
   setViews = (views: View[]): Promise<void> => this.outside.store.setViews(views);
 
   /** One file that another AI can read without any other context. */

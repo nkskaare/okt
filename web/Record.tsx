@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Keyboard, MapPin, MapPinOff, MessageSquareText, Mic, Minus, Pause, Pencil, Play, Plus, Route, Square, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { addAgain, isBlank, lastEnd, sinceLast } from "../src/core/sets.ts";
 import { addPlanned } from "../src/core/planned.ts";
 import { instantIn } from "../src/core/time.ts";
@@ -73,7 +74,7 @@ export function Start({ recording, overview, busy, run, setOpen, logged, planned
           value={sport} onFocus={(e) => e.target.select()} onChange={(e) => setSport(e.target.value)} />
         <div className="mt-4 flex min-h-24 flex-wrap content-start items-center justify-center gap-2" aria-label="Suggestions" role="group">
           {meant && <button type="button" className="rounded-full border-warning text-warning" onClick={() => setSport(sportName(meant))}>Did you mean {sportName(meant)}?</button>}
-          {matches.map((s) => <button type="button" className="rounded-full border-line" key={s} onClick={() => setSport(sportName(s))}>{sportName(s)}</button>)}
+          {matches.map((s) => <button type="button" className="flex items-center gap-1.5 rounded-full border-line" key={s} onClick={() => setSport(sportName(s))}><SportIcon sport={s} size={18} />{sportName(s)}</button>)}
           {isNew && <span className={hint}>New sport. Check the spelling, since it is remembered.</span>}
         </div>
       </form>
@@ -199,7 +200,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
     <main className="mx-auto flex min-h-[calc(100dvh-2.75rem)] max-w-184 flex-col">
       <div className="grid flex-1 grid-cols-1 content-start gap-5 px-4 pt-3 pb-5">
         <div className="flex items-center gap-1">
-          <h1 className="min-w-0 flex-1 wrap-anywhere">{session.sport ? sportName(session.sport) : "Session"}</h1>
+          <h1 className="flex min-w-0 flex-1 items-center gap-2 wrap-anywhere"><SportIcon sport={session.sport} size={26} /><span className="min-w-0">{session.sport ? sportName(session.sport) : "Session"}</span></h1>
           {live.pausedAt ? (
             <>
               <IconButton icon={Play} label="Resume" onClick={recording.resume} />

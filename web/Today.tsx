@@ -1,5 +1,6 @@
 import { Check, CircleCheck, Play } from "lucide-react";
 import type { Definitions } from "../src/core/definitions.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { progress } from "../src/core/planned.ts";
 import type { Dimensions, PlanSession, Session } from "../src/core/types.ts";
 import { IconButton } from "./IconButton.tsx";
@@ -16,7 +17,7 @@ export function Today({ items, dimensions, onStart }: { items: Planned[]; dimens
       <ul className="grid gap-3">{items.map((item) => (
         <li key={`${item.plan.plan}/${item.session.id}`} className="flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <strong>{title(item.session.id)}</strong>{!item.date && <span className={cx(tag, "ml-2")}>next</span>}
+            <span className="flex items-center gap-2"><SportIcon sport={item.session.sport} /><strong>{title(item.session.id)}</strong>{!item.date && <span className={tag}>next</span>}</span>
             <span className={cx(hint, "block")}>{[planFacts(item.session, dimensions), exercisesIn(item.session)].filter(Boolean).join(" · ")}</span>
           </div>
           {item.done ? <span className="flex shrink-0 items-center gap-1.5 text-sm text-accent"><CircleCheck size={18} aria-hidden="true" />Done</span>

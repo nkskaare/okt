@@ -15,6 +15,8 @@ export interface Overview {
   height: number | null;
   /** What Analytics shows. Null until something is chosen. */
   views: View[] | null;
+  /** Icons the user chose, by sport. */
+  sportIcons: Record<string, string>;
   /** The latest body weight. */
   bodyMass: Measurement | null;
   logs: Log[];
@@ -103,6 +105,7 @@ export const api = {
   addPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),
   usePack: (name: string, on: boolean) => call<void>("PUT", `/packs/${encodeURIComponent(name)}`, { on }),
   setHeight: (height: number | null) => call<void>("PUT", "/height", { height }),
+  setSportIcon: (sport: string, icon: string | null) => call<void>("PUT", "/sport-icons", { sport, icon }),
   setViews: (views: View[]) => call<void>("PUT", "/views", { views }),
   deleteAlias: (name: string) => call<void>("DELETE", `/aliases/${encodeURIComponent(name)}`),
 };

@@ -57,6 +57,17 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.height()).toBeNull();
   });
 
+  test("icons for sports", async () => {
+    const store = await open();
+    expect(await store.sportIcons()).toEqual({});
+    await store.setSportIcon("$a.b", "trophy");
+    await store.setSportIcon("climbing", "mountain");
+    await store.setSportIcon("climbing", "route");
+    expect(await store.sportIcons()).toEqual({ "$a.b": "trophy", climbing: "route" });
+    await store.setSportIcon("$a.b", null);
+    expect(await store.sportIcons()).toEqual({ climbing: "route" });
+  });
+
   test("views", async () => {
     const store = await open();
     expect(await store.views()).toBeNull();

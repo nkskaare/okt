@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import type { StoredMeasurement, StoredSession } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { api, type Overview } from "./api.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
 import { dimensionName, showDay } from "./show.ts";
@@ -77,7 +78,7 @@ export function SessionCard({ stored, definitions, overview, busy, onEdit, onDel
   return (
     <article className="border-t border-line py-4">
       <header className={heading}>
-        <div><h2><a href={`#session/${stored.id}`}>{session.sport ? sportName(session.sport) : "Session"}</a></h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
+        <div><h2 className="flex items-center gap-2"><SportIcon sport={session.sport} size={22} /><a href={`#session/${stored.id}`}>{session.sport ? sportName(session.sport) : "Session"}</a></h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
         <div className="whitespace-nowrap text-muted"><IconButton icon={Pencil} size={18} label="Edit" disabled={busy} onClick={onEdit} /><IconButton icon={Trash2} size={18} label="Delete" disabled={busy} onClick={onDelete} /></div>
       </header>
       <Facts session={session} dimensions={dimensions} />

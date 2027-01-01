@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { Alias, Dimensions, Effort, Entry, ExerciseEntry, Field, PerformedSet, Sensor, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { asTag, repeatOf } from "../src/core/sets.ts";
 import { dimensionOf, formatAmount, parseAmount } from "../src/core/units.ts";
 import { startOf } from "../src/core/time.ts";
@@ -258,7 +259,7 @@ export function SessionEditor({ session, aliases, onChange, onAliases, bodyMass,
       {editing !== "session" ? (
         <header>
           <div className={heading}>
-            <div><h2>{session.sport ? sportName(session.sport) : "Session"}</h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
+            <div><h2 className="flex items-center gap-2"><SportIcon sport={session.sport} size={22} />{session.sport ? sportName(session.sport) : "Session"}</h2><time className="block text-sm text-muted" dateTime={session.start}>{showDay(session.start)}</time></div>
             <IconButton icon={Pencil} size={18} className="text-muted" label="Edit session" onClick={() => setEditing("session")} />
           </div>
           <Facts session={withKey(withKey(session, "effort", undefined), "notes", undefined)} bodyMass={bodyMass} dimensions={dimensions} />

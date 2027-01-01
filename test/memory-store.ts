@@ -8,6 +8,7 @@ export function memoryStore(): DiaryStore {
   const packs = new Map<string, FrozenPack>();
   const packsOff = new Set<string>();
   let height: number | null = null;
+  const sportIcons = new Map<string, string>();
   let views: View[] | null = null;
   const logs = new Map<string, Log>();
   const aliases = new Map<string, Alias>();
@@ -29,6 +30,8 @@ export function memoryStore(): DiaryStore {
     height: async () => height,
     setHeight: async (metres) => void (height = metres),
     views: async () => copy(views),
+    sportIcons: async () => Object.fromEntries(sportIcons),
+    setSportIcon: async (sport, icon) => void (icon === null ? sportIcons.delete(sport) : sportIcons.set(sport, icon)),
     setViews: async (chosen) => void (views = copy(chosen)),
     logs: async () => copy([...logs.values()]),
     addLog: async (log) => void (logs.has(log.id) || logs.set(log.id, copy(log))),

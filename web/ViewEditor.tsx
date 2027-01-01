@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Check, Plus, X } from "lucide-react";
 import type { Panel, View } from "../src/core/views.ts";
+import { SportIcon } from "./SportIcon.tsx";
 import { Labelled } from "./Editor.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { title } from "./show.ts";
@@ -40,7 +41,7 @@ export function ViewEditor({ view, sports, onSave, onCancel, onDelete, onMove }:
         <div className="clear-left flex flex-wrap gap-2">{known.map((sport) => (
           <label key={sport} className={PILL}><input type="checkbox" className="absolute inset-0 size-full cursor-pointer opacity-0" checked={draft.sports.includes(sport)}
             onChange={(e) => change({ sports: e.target.checked ? [...draft.sports, sport] : draft.sports.filter((s) => s !== sport) })} />
-            {draft.sports.includes(sport) ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}{sportName(sport)}</label>
+            {draft.sports.includes(sport) ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}<SportIcon sport={sport} size={18} />{sportName(sport)}</label>
         ))}</div>
         <p className={hint}>{draft.sports.length ? "Only sessions of the sports you chose." : "None chosen, so all sessions are shown."}</p>
       </fieldset>

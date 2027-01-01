@@ -10,7 +10,8 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.keys().then((names) => Promise.all(names.filter((name) => name.startsWith("okt-") && name !== CACHE).map((name) => caches.delete(name)))));
+  // A page that is still open may need the files of the version before, so the latest of the others stays. They are listed oldest first.
+  event.waitUntil(caches.keys().then((names) => Promise.all(names.filter((name) => name.startsWith("okt-") && name !== CACHE).slice(0, -1).map((name) => caches.delete(name)))));
 });
 
 self.addEventListener("fetch", (event) => {
@@ -18,12 +19,14 @@ self.addEventListener("fetch", (event) => {
   const { origin, pathname } = new URL(request.url);
   if (request.method !== "GET" || origin !== self.location.origin || pathname.startsWith("/api/")) return;
   if (request.mode === "navigate") event.respondWith(page(request));
-  else if (FILES.includes(pathname)) event.respondWith(caches.match(pathname).then((kept) => kept ?? fetch(request)));
+  else if (FILES.includes(pathname) || pathname.startsWith("/assets/")) event.respondWith(keptFile(pathname).then((kept) => kept ?? fetch(request)));
 });
+
+const keptFile = async (pathname) => (await (await caches.open(CACHE)).match(pathname)) ?? caches.match(pathname);
 
 /** A sleeping computer does not answer at all, so do not wait long for it. */
 async function page(request) {
-  const kept = await caches.match("/");
+  const kept = await keptFile("/");
   try {
     const answer = await fetch(request, { cache: "no-cache", ...(kept && { signal: AbortSignal.timeout(3000) }) });
     // A proxy in front, such as Tailscale, answers for a server that is off.

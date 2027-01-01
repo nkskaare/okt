@@ -92,6 +92,12 @@ export const api = {
     const { id } = await call<{ id: string }>("POST", "/recordings", new Blob([file], { type: "application/octet-stream" }));
     return call<Draft>("POST", `/recordings/${id}/draft`, { timeZone, current, logId });
   },
+  exported: async () => {
+    const response = await fetch("/api/export").catch(() => { throw new Offline(); });
+    if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+    const name = /filename="(.+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "training-diary.md";
+    return new File([await response.blob()], name, { type: "text/markdown" });
+  },
   measurements: () => call<StoredMeasurement[]>("GET", "/measurements?limit=10"),
   addMeasurement: (measurement: Measurement) => call<StoredMeasurement[]>("POST", "/measurements", { measurements: [measurement] }),
   deleteMeasurement: (id: string) => call<void>("DELETE", `/measurements/${id}`),

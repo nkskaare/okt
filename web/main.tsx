@@ -13,6 +13,7 @@ import type { View } from "../src/core/views.ts";
 import { api, Offline, reachable, type Overview } from "./api.ts";
 import { useLookForServer } from "./contact.ts";
 import { Guard } from "./Guard.tsx";
+import { keepStorage, useNewVersion } from "./installed.ts";
 import { useKept } from "./kept.ts";
 import { useLive } from "./live.ts";
 import { Logs } from "./Logs.tsx";
@@ -88,6 +89,7 @@ function App() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const recording = useLive();
+  const newVersion = useNewVersion();
 
   /** Run one thing at a time and show what goes wrong. */
   const run = useCallback(async (what: string, action: () => Promise<void>) => {
@@ -183,7 +185,7 @@ function App() {
   };
   return (
     <ChosenIcons value={overview?.sportIcons ?? {}}>
-      <header className="sticky top-0 z-10 flex min-h-11 items-center justify-between border-b border-line bg-background pr-1 text-sm">
+      <header className="sticky top-0 z-10 flex h-(--header) items-center justify-between border-b border-line bg-background pt-[env(safe-area-inset-top)] pr-1 text-sm">
         <nav aria-label="Mode" className="flex self-stretch">
           <a className={TAB} href="#record" aria-current={page === "record" ? "page" : undefined}>Record</a>
           <a className={TAB} href="#plan" aria-current={page === "plan" ? "page" : undefined}>Plan</a>
@@ -197,8 +199,10 @@ function App() {
           <a className={cx(!!recording.live && page !== "record" && "max-sm:hidden", "grid size-11 place-items-center text-muted aria-[current=page]:text-accent")} href="#settings" aria-label="Settings" title="Settings" aria-current={page === "settings" ? "page" : undefined}><SettingsIcon size={20} aria-hidden="true" /></a>
         </div>
       </header>
-      {error && <p className={cx(errorText, "sticky top-11 z-10 mx-auto max-w-184 bg-background px-4 py-3")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
+      {error && <p className={cx(errorText, "sticky top-(--header) z-10 mx-auto max-w-184 bg-background px-4 py-3")} role="alert">{error}{!overview && <> <button onClick={() => void run("Loading", reload)}>Try again</button></>}</p>}
       {away && overview && !error && page === "record" && !recording.live && <p className={cx(hint, "mx-auto max-w-184 px-4 pt-4")} role="status">No contact with the server. You can record as usual, and save when it is back.</p>}
+      {/* Only where nothing is lost when the page is loaded again. */}
+      {newVersion && page === "record" && !recording.live && !open && <p className={cx(hint, "mx-auto flex max-w-184 items-center justify-between gap-4 px-4 pt-4")} role="status">There is a new version of Økt. <button className="shrink-0 text-ink" onClick={() => location.reload()}>Update</button></p>}
       <Guard key={page} onDrop={logs && editing ? () => setEditing(null) : undefined}>{!overview ? !error && <main className={pageLook}><p role="status">Loading…</p></main>
         : page === "settings" ? <Settings {...shared} logged={logged} reload={reload} />
         : page === "analytics" ? <Suspense><AnalyticsPage key={visit} overview={overview} logged={logged} run={run} onViews={saveViews} /></Suspense>
@@ -216,10 +220,6 @@ function App() {
   );
 }
 
-// Browsers only allow this over HTTPS and on localhost.
-if (import.meta.env.PROD) {
-  // Asking for the update at once keeps the copy on the phone as new as the page.
-  void navigator.serviceWorker?.register("/sw.js").then((worker) => worker.update()).catch(() => {});
-}
+keepStorage();
 applyStoredTheme();
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

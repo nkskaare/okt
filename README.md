@@ -167,6 +167,14 @@ If the address hangs, Tailscale could not get a certificate. `tailscale cert` wi
 
 If others can reach the machine, set `OKT_PASSWORD` too. The user name is `okt`.
 
+To use it as an app on an iPhone:
+
+1. Save any session you are recording in Safari. The app has storage of its own, so a session, messages not yet sent, the theme and your places do not come along.
+2. Open the `https://` address in Safari.
+3. Tap **Share**, then **Add to Home Screen**.
+
+Deleting the app also deletes a session that is not saved. iOS may ask for the microphone each time the app is opened, and keeps the screen on for a route only from iOS 18.4. When you have updated the server, **Record** offers the new version.
+
 ### Analytics
 
 A sport can be called anything. The app gives it an icon from its name, in English or Norwegian, and you can choose another under **Settings**, where every sport in your sessions and plans is listed.

@@ -1,29 +1,26 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, CircleCheck, FileText, MessageSquareText, Pencil, Play } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, CircleCheck, FileText, MessageSquareText, Pencil, Play, Trash2, CalendarArrowUp, Flag, FlagTriangleRight } from "lucide-react";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Line } from "../src/core/interpret.ts";
 import { SportIcon } from "./SportIcon.tsx";
-import { activeIn, addSession, agenda, asId, changesBetween, changeSession, dateOf, dayOf, editions, endPlan, isInTurn, lastDate, moveSession, nextInTurn, occurrences, planAgain, repeats, sessionsOf, shiftPlan, skipDates, skipSession, summaryOf, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
+import { activeIn, addSession, agenda, asId, changesBetween, changeSession, dayOf, editions, isInTurn, lastDate, moveSession, nextInTurn, occurrences, planAgain, repeats, sessionsOf, shiftPlan, skipDates, skipSession, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
-import type { Dimensions, Goal, Plan, PlanExerciseEntry, PlanSession, PlanVersion, StoredPlan } from "../src/core/types.ts";
-import { diffLines } from "../src/core/diff.ts";
-import { formatTarget } from "../src/core/targets.ts";
-import { toYaml } from "../src/core/yaml.ts";
+import type { Plan, PlanExerciseEntry, PlanSession, StoredPlan } from "../src/core/types.ts";
 import { api, timeZone, type Overview } from "./api.ts";
 import { CHIP, Labelled } from "./Editor.tsx";
 import { useKept } from "./kept.ts";
+import { IconButton } from "./IconButton.tsx";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
-import { blankPlan, Clashes, PlanReview, PlanSessionEditor, whenText, type OpenPlan } from "./PlanEditor.tsx";
-import { exercisesIn, planFacts, today, type Planned } from "./planning.ts";
-import { dimensionName, showSets, title, words } from "./show.ts";
+import { blankPlan, Clashes, PlanReview, PlanSessionEditor, type OpenPlan } from "./PlanEditor.tsx";
+import { PlanCard, type Save } from "./PlanCard.tsx";
+import { day, exercisesIn, planFacts, today, type Planned } from "./planning.ts";
+import { title, words } from "./show.ts";
 import { Entries } from "./Summary.tsx";
 import { canListen } from "./voice.ts";
 import { cx, error, fields as fieldGrid, heading, hint, notice, page, primary, question, quiet, section, tag } from "./ui.ts";
 
-const day = (date: string, options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
-  new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { ...options, timeZone: "UTC" });
 const longWeekday = (date: string) => day(date, { weekday: "long" });
 
 interface Props {
@@ -79,7 +76,7 @@ export function PlanPage(props: Props) {
           <Away {...props} saveAll={saveAll} />
           <section className={section} aria-label="Plans">
             <h2>{plans.length === 1 ? "The plan" : "Plans"}</h2>
-            {plans.map((stored) => <PlanCard key={stored.plan.plan} {...props} stored={stored} save={save} onEdit={() => editPlan(stored)}
+            {plans.map((stored) => <PlanCard key={stored.plan.plan} {...{ busy, run, overview, definitionsFor }} stored={stored} save={save} onEdit={() => editPlan(stored)}
               onDelete={() => { if (confirm(`Delete ${words(stored.plan.plan)}? Its earlier versions go too. What you have logged stays.`)) void run("Deleting", async () => { await onDelete(stored); setUndo(null); }); }} />)}
           </section>
         </>
@@ -126,9 +123,10 @@ function AddPlan({ overview, busy, run, setOpen }: Props & { setOpen(open: OpenP
   );
 }
 
-type Save = (stored: StoredPlan, what: string, change: (plan: Plan) => Plan, message?: string) => Promise<void>;
 type SaveAll = (changed: [StoredPlan, (plan: Plan) => Plan][], what: string, message?: string) => Promise<void>;
 
+/** The first and last day of a plan. */
+const MARK = "flex items-center gap-1.5 text-sm font-medium text-accent";
 function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek(week: string): void; save: Save }) {
   const { overview, logged } = props;
   const now = today();
@@ -155,7 +153,11 @@ function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek
             <button className={cx("flex flex-col items-start border-transparent bg-transparent p-0 text-left text-sm", date === now && "font-semibold text-accent")} aria-expanded={adding === date} aria-label={`${day(date, { weekday: "long", day: "numeric", month: "long" })}, add a session`} title="Add a session" onClick={() => setAdding(adding === date ? null : date)}>
               <span>{day(date, { weekday: "short" })}</span><span>{day(date, { day: "numeric", month: "short" })}</span></button>
             <div className="grid min-w-0 content-center gap-2">
-              {!own.length && adding !== date && <span className="text-sm text-muted">–</span>}
+              {overview.plans.flatMap(({ plan }) => [
+                plan.start === date && <span key={`${plan.plan} start`} className={MARK}><FlagTriangleRight size={16} aria-hidden="true" />{title(plan.plan)} starts</span>,
+                lastDate(plan) === date && <span key={`${plan.plan} end`} className={MARK}><Flag size={16} aria-hidden="true" />{title(plan.plan)} ends</span>,
+              ])}
+              {!own.length && adding !== date && !overview.plans.some(({ plan }) => plan.start === date || lastDate(plan) === date) && <span className="text-sm text-muted">–</span>}
               {own.map((item) => {
                 const key = `${item.plan.plan}/${item.session.id} ${date}`;
                 const stored = overview.plans.find((p) => p.plan.plan === item.plan.plan)!;
@@ -225,9 +227,11 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
             <div className="flex flex-wrap gap-2">
               <button className={cx(date <= now && primary, "flex items-center gap-1.5")} disabled={!!busy} onClick={() => onStart(item)}><Play size={16} aria-hidden="true" />Start</button>
               {date <= now && <button disabled={!!busy} onClick={() => onDone(item)}>Already done</button>}
-              <button aria-expanded={doing === "move"} disabled={!!busy} onClick={() => begin("move")}>Move</button>
-              {date >= now && <button aria-expanded={doing === "skip"} disabled={!!busy} onClick={() => begin("skip")}>Remove</button>}
-              {date >= now && <button aria-expanded={doing === "edit"} disabled={!!busy} onClick={() => begin("edit")}>Change</button>}
+              <div className="flex gap-2">
+                <IconButton icon={CalendarArrowUp} size={20} look="outlined" className="aria-expanded:border-accent aria-expanded:text-accent" label={`Move ${name}`} aria-expanded={doing === "move"} disabled={!!busy} onClick={() => begin("move")} />
+                {date >= now && <IconButton icon={Trash2} size={20} look="outlined" className="aria-expanded:border-accent aria-expanded:text-accent" label={`Remove ${name}`} aria-expanded={doing === "skip"} disabled={!!busy} onClick={() => begin("skip")} />}
+                {date >= now && <IconButton icon={Pencil} size={20} look="outlined" className="aria-expanded:border-accent aria-expanded:text-accent" label={`Change ${name}`} aria-expanded={doing === "edit"} disabled={!!busy} onClick={() => begin("edit")} />}
+              </div>
             </div>
           )}
           {doing === "move" && !done && (
@@ -388,88 +392,5 @@ function Away({ overview, busy, saveAll }: Props & { saveAll: SaveAll }) {
         <button className={cx(primary, "justify-self-start")} disabled={!!busy || !active.length} onClick={() => void saveAll(active.map((p) => [p, (plan) => skipDates(plan, from, to, today())]), `Nothing repeats from ${day(from)} to ${day(to)}.`).then(() => { set({ from: "", to: "" }); setOpen(false); })}>Skip these days</button>
       </div>
     </details>
-  );
-}
-
-function showGoal(goal: Goal, plan: Plan, definitions: Definitions, dimensions: Dimensions): string {
-  const what = goal.exercise !== undefined ? `${title(goal.exercise)}, ${showSets([goal.target], definitions.exercise(goal.exercise), dimensions).join("")}`
-    : (({ text, unit }) => `${dimensionName(goal.dimension)} ${text} ${unit}`.trim())(formatTarget(goal.target, goal.dimension, undefined, dimensions));
-  const by = goal.date ?? (goal.day !== undefined && plan.start ? dateOf(plan, goal.day) : undefined);
-  return [goal.description, what, by ? `by ${day(by)}` : goal.day !== undefined && `by day ${goal.day}`].filter(Boolean).join(" · ");
-}
-
-const DIFF = { "+": "text-accent", "-": "text-error", " ": "text-muted" };
-/** Every version that was saved, newest first, with what each one changed. Going back to one saves it as the newest. */
-function Versions({ stored, save, busy, run }: Pick<Props, "busy" | "run"> & { stored: StoredPlan; save: Save }) {
-  const { plan, revision } = stored;
-  const [open, setOpen] = useState(false);
-  const [all, setAll] = useState<PlanVersion[]>([]);
-  const [shown, setShown] = useState<number | null>(null);
-  useEffect(() => {
-    if (open) void run("Loading", async () => setAll(await api.planVersions(plan.plan)));
-  }, [open, revision]);
-  const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>History</summary>
-      <ol className="mt-2" aria-label={`History of ${title(plan.plan)}`}>{all.map((v, i) => {
-        const before = all[i - 1];
-        const message = v.message ?? (before ? summaryOf(before.plan, v.plan) : "Plan added");
-        const latest = i === all.length - 1;
-        return (
-          <li key={v.revision} className="relative pb-3 pl-6 before:absolute before:top-3 before:bottom-[-0.75rem] before:left-[5px] before:w-px before:bg-line last:before:hidden">
-            <span className={cx("absolute top-1.5 left-0 size-[11px] rounded-full border-2 border-accent", latest ? "bg-accent" : "bg-background")} aria-hidden="true" />
-            <button className="block w-full border-transparent bg-transparent p-0 text-left" aria-expanded={shown === v.revision} onClick={() => setShown(shown === v.revision ? null : v.revision)}>
-              <span className="block wrap-anywhere">{message}</span>
-              <span className={cx(hint, "flex items-center gap-2")}><span className="font-mono text-accent">#{v.revision}</span>{when(v.at)}{latest && <span className={tag}>now</span>}</span>
-            </button>
-            {shown === v.revision && (
-              <div className="mt-2 grid grid-cols-1 gap-2">
-                <pre className="overflow-x-auto bg-panel p-3 text-xs">{before ? diffLines(toYaml(before.plan), toYaml(v.plan)).map(({ kind, text }, j) => (
-                  <span key={j} className={cx("block", kind ? DIFF[kind] : "text-muted")}>{kind ? `${kind} ${text}` : "…"}</span>
-                )) : toYaml(v.plan)}</pre>
-                {!latest && <button className="justify-self-start" disabled={!!busy} onClick={() => void save(stored, `${title(plan.plan)} is as it was in #${v.revision}.`, () => v.plan, `Back to #${v.revision}: ${message}`)}>Go back to this</button>}
-              </div>
-            )}
-          </li>
-        );
-      }).reverse()}</ol>
-    </details>
-  );
-}
-
-function PlanCard({ stored, save, onEdit, onDelete, busy, run, overview, definitionsFor }: Omit<Props, "onDelete"> & { stored: StoredPlan; save: Save; onEdit(): void; onDelete(): void }) {
-  const { plan } = stored;
-  const end = lastDate(plan);
-  const [text, setText] = useState<string | null>(null);
-  const [wrong, setWrong] = useState("");
-  const facts = [
-    plan.start && `${plan.start > today() ? "starts" : "started"} ${day(plan.start, { day: "numeric", month: "short", year: "numeric" })}`,
-    plan.start && !end && "goes on until you end it",
-    end && `${end < today() ? "ended" : "ends"} ${day(end, { day: "numeric", month: "short", year: "numeric" })}`,
-  ].filter(Boolean).join(", ");
-  return (
-    <article className="grid gap-2 border-b border-line pb-4">
-      <h3>{title(plan.plan)}</h3>
-      {facts && <p className={hint}>{facts.replace(/^./, (c) => c.toUpperCase())}</p>}
-      {plan.description && <p className="text-sm">{plan.description}</p>}
-      {plan.blocks && <p className="text-sm">Made of {plan.blocks.map((b) => title(b)).join(", ")}, in that order.</p>}
-      {plan.sessions && <ul className="text-sm">{plan.sessions.map((s) => <li key={s.id} className="flex gap-2"><span className="grid h-5 w-4 shrink-0 place-items-center text-muted"><SportIcon sport={s.sport} size={16} /></span><span>{title(s.id)}: {whenText(plan, s)}</span></li>)}</ul>}
-      {plan.goals && <ul className="text-sm" aria-label="Goals">{plan.goals.map((g) => <li key={g.id}>Goal: {showGoal(g, plan, definitionsFor(plan.packs), overview.dimensions)}</li>)}</ul>}
-      <div className="flex flex-wrap gap-2"><button disabled={!!busy} onClick={onEdit}>Edit plan</button>
-        {plan.start && plan.start <= today() && (!end || end > today()) && <button disabled={!!busy} onClick={() => void save(stored, `${title(plan.plan)} ends today.`, (p) => endPlan(p, today()))}>End it today</button>}<button disabled={!!busy} onClick={onDelete}>Delete</button></div>
-      <details onToggle={(e) => { setText(e.currentTarget.open ? toYaml(plan) : null); setWrong(""); }}>
-        <summary>The document</summary>
-        {text !== null && (
-          <div className="mt-2 grid gap-2">
-            <textarea className="font-mono text-sm" rows={16} spellCheck={false} aria-label={`${title(plan.plan)} as text`} value={text} onChange={(e) => setText(e.target.value)} />
-            {wrong && <p className={error} role="alert">{wrong}</p>}
-            <div className="flex gap-2"><button disabled={!!busy || text === toYaml(plan)} onClick={() => void api.readPlan(text).then((next) => save(stored, "The plan is changed.", () => next, summaryOf(plan, next)).then(() => setWrong("")), (e: Error) => setWrong(e.message))}>Save text</button>
-              <button onClick={() => void navigator.clipboard?.writeText(text)}>Copy</button></div>
-          </div>
-        )}
-      </details>
-      <Versions stored={stored} save={save} busy={busy} run={run} />
-    </article>
   );
 }

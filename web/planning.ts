@@ -62,3 +62,6 @@ export function donePlanned({ plan, session }: Planned, date: string): Open {
     questions: open.map(({ exercise, field }) => `${title(exercise)}: the plan gives a range for ${words(field)}. What was it?`),
   };
 }
+
+export const day = (date: string, options: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { ...options, timeZone: "UTC" });

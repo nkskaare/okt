@@ -9,7 +9,7 @@ import { dimensionName, showDay } from "./show.ts";
 import { Entries, Facts } from "./Summary.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { sportName } from "./sports.ts";
-import { cx, fields, heading, notice, page, quiet } from "./ui.ts";
+import { cx, fields, heading, notice, page } from "./ui.ts";
 
 export type Run = (what: string, action: () => Promise<void>) => Promise<void>;
 
@@ -63,8 +63,8 @@ function Readings({ overview: { dimensions }, busy, run, onChanged }: { overview
         <button disabled={busy || typeof value !== "number"}>Add reading</button>
       </form>
       <ul>{readings.map(({ id, measurement: m }) => (
-        <li key={id}>{name(m.dimension)} <strong>{m.value} {Object.keys(dimensions[m.dimension]?.units ?? {})[0]}</strong>, {new Date(m.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-          {" "}<button className={quiet} disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteMeasurement(id); await Promise.all([reload(), onChanged()]); })}>Delete</button></li>
+        <li key={id} className="flex items-center justify-between gap-3"><span>{name(m.dimension)} <strong>{m.value} {Object.keys(dimensions[m.dimension]?.units ?? {})[0]}</strong>, {new Date(m.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</span>
+          <IconButton icon={Trash2} size={18} className="text-muted" label={`Delete ${name(m.dimension)}`} disabled={busy} onClick={() => void run("Deleting", async () => { await api.deleteMeasurement(id); await Promise.all([reload(), onChanged()]); })} /></li>
       ))}</ul>
     </details>
   );

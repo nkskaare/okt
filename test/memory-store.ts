@@ -52,14 +52,16 @@ export function memoryStore(): DiaryStore {
       return sessions.length < before;
     },
     plans: async () => copy([...plans].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p)),
-    addPlan: async (plan) => {
+    addPlan: async (plan, at) => {
       if (plans.has(plan.plan)) return null;
-      plans.set(plan.plan, copy({ revision: 1, plan }));
+      plans.set(plan.plan, copy({ revision: 1, at, plan, versions: [] }));
       return copy(plans.get(plan.plan)!);
     },
-    replacePlan: async (revision, plan) => {
-      if (plans.get(plan.plan)?.revision !== revision) return null;
-      plans.set(plan.plan, copy({ revision: revision + 1, plan }));
+    replacePlan: async (revision, plan, at) => {
+      const before = plans.get(plan.plan);
+      if (before?.revision !== revision) return null;
+      const { versions, ...last } = before;
+      plans.set(plan.plan, copy({ revision: revision + 1, at, plan, versions: [...versions, last] }));
       return copy(plans.get(plan.plan)!);
     },
     deletePlan: async (id, revision) => plans.get(id)?.revision === revision && plans.delete(id),

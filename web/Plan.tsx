@@ -3,12 +3,12 @@ import { ChevronLeft, ChevronRight, CircleCheck, FileText, MessageSquareText, Pe
 import type { Definitions } from "../src/core/definitions.ts";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Line } from "../src/core/interpret.ts";
-import { activeIn, addSession, agenda, asId, changesBetween, changeSession, dateOf, dayOf, endPlan, isInTurn, lastDate, moveSession, nextInTurn, repeats, sessionsOf, shiftPlan, skipDates, skipSession, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
+import { activeIn, addSession, agenda, asId, changesBetween, changeSession, dateOf, dayOf, editions, endPlan, isInTurn, lastDate, moveSession, nextInTurn, occurrences, planAgain, repeats, sessionsOf, shiftPlan, skipDates, skipSession, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
-import type { Dimensions, Goal, Plan, PlanExerciseEntry, PlanSession, StoredPlan } from "../src/core/types.ts";
+import type { Dimensions, Goal, Plan, PlanExerciseEntry, PlanSession, PlanVersion, StoredPlan } from "../src/core/types.ts";
 import { formatTarget } from "../src/core/targets.ts";
 import { toYaml } from "../src/core/yaml.ts";
-import { api, type Overview } from "./api.ts";
+import { api, timeZone, type Overview } from "./api.ts";
 import { CHIP, Labelled } from "./Editor.tsx";
 import { useKept } from "./kept.ts";
 import type { Run } from "./Logs.tsx";
@@ -78,7 +78,7 @@ export function PlanPage(props: Props) {
           <section className={section} aria-label="Plans">
             <h2>{plans.length === 1 ? "The plan" : "Plans"}</h2>
             {plans.map((stored) => <PlanCard key={stored.plan.plan} {...props} stored={stored} save={save} onEdit={() => editPlan(stored)}
-              onDelete={() => { if (confirm(`Delete ${words(stored.plan.plan)}? What you have logged stays.`)) void run("Deleting", async () => { await onDelete(stored); setUndo(null); }); }} />)}
+              onDelete={() => { if (confirm(`Delete ${words(stored.plan.plan)}? Its earlier versions go too. What you have logged stays.`)) void run("Deleting", async () => { await onDelete(stored); setUndo(null); }); }} />)}
           </section>
         </>
       )}
@@ -133,7 +133,7 @@ function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek
   const thisWeek = mondayOf(now);
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
-  const items = agenda(overview.plans.map((p) => p.plan), logged, week, addDays(week, 6));
+  const items = agenda(overview.plans.map((p) => editions(p, timeZone)), logged, week, addDays(week, 6));
   const dated = overview.plans.filter(({ plan }) => plan.start && !plan.blocks && (lastDate(plan) ?? week) >= week);
   const go = (to: string) => { setWeek(to); setSelected(null); setAdding(null); };
   if (!overview.plans.some(({ plan }) => plan.start && !plan.blocks)) return null;
@@ -156,7 +156,7 @@ function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek
               {!own.length && adding !== date && <span className="text-sm text-muted">–</span>}
               {own.map((item) => {
                 const key = `${item.plan.plan}/${item.session.id} ${date}`;
-                const stored = overview.plans.find((p) => p.plan === item.plan)!;
+                const stored = overview.plans.find((p) => p.plan.plan === item.plan.plan)!;
                 return <PlannedItem key={key} {...props} item={item} stored={stored} save={save} open={selected === key} onOpen={() => setSelected(selected === key ? null : key)} onMoved={(to) => { setSelected(null); if (to) setWeek(mondayOf(to)); }} />;
               })}
               {adding === date && !dated.some(({ plan }) => plan.start! <= date && (lastDate(plan) ?? date) >= date) && <p className={hint}>No plan goes on that day.</p>}
@@ -196,12 +196,14 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
   // There is a next time if the plan repeats, or has it on this weekday later on.
   const recurs = repeats(session) || !!session.days?.some((d) => d > dayOf(plan, date) && (d - dayOf(plan, date)) % 7 === 0);
   const each = session.weekdays || session.every === 7 ? `Every ${longWeekday(date)}` : session.every ? "Every time" : `Every ${longWeekday(date)} from here`;
-  const choices: [Scope, string][] = [["once", "Only this one"], ...(recurs ? [["every", each] as [Scope, string]] : [])];
+  // A day that is over may be from an earlier version, which the plan no longer follows.
+  const still = date >= now || occurrences(stored.plan, date, date).some((o) => o.session.id === session.id);
+  const choices: [Scope, string][] = [["once", "Only this one"], ...(recurs && still ? [["every", each] as [Scope, string]] : [])];
   const act = (what: string, change: (plan: Plan) => Plan, to?: string) => void save(stored, what, change).then(() => onMoved(to));
   const move = (to: string) => {
     if (!to || to === date) return;
     if (scope === "rest") act(`Everything from ${day(date)} is moved to ${day(to)}.`, (p) => shiftPlan(p, date, to, now), to);
-    else act(date < now && !every ? `${name} is planned again on ${day(to)}.` : `${name} is moved to ${every ? longWeekday(to) : day(to)}.`, (p) => moveSession(p, session.id, date, to, every, now), to);
+    else act(date < now && !every ? `${name} is planned again on ${day(to)}.` : `${name} is moved to ${every ? longWeekday(to) : day(to)}.`, (p) => (date < now && !every ? planAgain(p, session, to, now) : moveSession(p, session.id, date, to, every, now)), to);
   };
   const near = Array.from({ length: 7 }, (_, i) => addDays(mondayOf(date) < now ? now : mondayOf(date), i)).filter((d) => d !== date);
   const missed = date < now && scope === "once" && <p className={hint}>You missed this one. It stays in the plan as not done, and is planned again on the new day.</p>;
@@ -394,7 +396,30 @@ function showGoal(goal: Goal, plan: Plan, definitions: Definitions, dimensions: 
   return [goal.description, what, by ? `by ${day(by)}` : goal.day !== undefined && `by day ${goal.day}`].filter(Boolean).join(" · ");
 }
 
-function PlanCard({ stored, save, onEdit, onDelete, busy, overview, definitionsFor }: Omit<Props, "onDelete"> & { stored: StoredPlan; save: Save; onEdit(): void; onDelete(): void }) {
+/** Every version that was saved. Going back to one saves it as the newest. */
+function Versions({ stored, save, busy, run }: Pick<Props, "busy" | "run"> & { stored: StoredPlan; save: Save }) {
+  const { plan, revision } = stored;
+  const [all, setAll] = useState<{ revision: number; versions: PlanVersion[] } | null>(null);
+  const [shown, setShown] = useState<number | null>(null);
+  const load = () => void run("Loading", async () => setAll({ revision, versions: await api.planVersions(plan.plan) }));
+  const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  if (revision === 1) return null;
+  return (
+    <details onToggle={(e) => { if (e.currentTarget.open) load(); else setAll(null); }}>
+      <summary>Earlier versions</summary>
+      {all && all.revision !== revision && <button className={quiet} onClick={load}>Show the latest</button>}
+      {all && <ul className="mt-2 grid gap-2">{all.versions.slice(0, -1).reverse().map((v) => (
+        <li key={v.revision} className="grid gap-2">
+          <div className="flex items-center justify-between gap-3"><button className={cx(quiet, "px-0")} aria-expanded={shown === v.revision} onClick={() => setShown(shown === v.revision ? null : v.revision)}>{when(v.at)}</button>
+            <button disabled={!!busy} aria-label={`Go back to ${when(v.at)}`} onClick={() => void save(stored, `${title(plan.plan)} is as it was on ${when(v.at)}.`, () => v.plan)}>Go back to this</button></div>
+          {shown === v.revision && <pre className="overflow-x-auto bg-panel p-3 text-sm">{toYaml(v.plan)}</pre>}
+        </li>
+      ))}</ul>}
+    </details>
+  );
+}
+
+function PlanCard({ stored, save, onEdit, onDelete, busy, run, overview, definitionsFor }: Omit<Props, "onDelete"> & { stored: StoredPlan; save: Save; onEdit(): void; onDelete(): void }) {
   const { plan } = stored;
   const end = lastDate(plan);
   const [text, setText] = useState<string | null>(null);
@@ -425,6 +450,7 @@ function PlanCard({ stored, save, onEdit, onDelete, busy, overview, definitionsF
           </div>
         )}
       </details>
+      <Versions stored={stored} save={save} busy={busy} run={run} />
     </article>
   );
 }

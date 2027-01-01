@@ -2,11 +2,11 @@ import { expect, test } from "vitest";
 import { createApp } from "../src/http.ts";
 import { ChangeAnswer, type PlanAnswer } from "../src/core/draft-plan.ts";
 import { addPlanned, asDone, progress } from "../src/core/planned.ts";
-import { activeIn, addSession, agenda, asId, changesBetween, changeSession, clashes, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipDates, skipSession, waiting } from "../src/core/plans.ts";
+import { activeIn, addSession, agenda, asId, changesBetween, changeSession, clashes, editions, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipDates, skipSession, waiting, withoutDrafts } from "../src/core/plans.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget } from "../src/core/targets.ts";
-import type { Plan, PlanSession, Session } from "../src/core/types.ts";
+import type { Plan, PlanSession, Session, StoredPlan } from "../src/core/types.ts";
 import { toYaml } from "../src/core/yaml.ts";
-import { answer, entry, say, setup, spec, ZONE } from "./helpers.ts";
+import { answer, entry, NOW, say, setup, spec, ZONE } from "./helpers.ts";
 
 const TODAY = "2026-12-30"; // A Wednesday.
 const strength: PlanSession = { id: "strength", weekdays: ["monday", "thursday"], sport: "strength", entries: [
@@ -157,13 +157,13 @@ test("the rest of the plan can be pushed back, but weekdays stay", () => {
   // Otherwise the rhythm changes, and it is a new session from then on.
   const third = shiftPlan(only({ days: [1, 2], every: 4 }), "2027-01-02", "2027-01-04", TODAY);
   valid(third);
-  expect(sessionsOf(third)).toEqual([{ id: "a", days: [1, 2, 5] }, { id: "a_2", days: [8, 11], every: 4 }]);
-  expect(on(third, "2027-01-13")).toEqual(["12-28", "12-29", "01-01", "01-04", "01-07", "01-08", "01-11", "01-12"]);
+  expect(sessionsOf(third)).toEqual([{ id: "a", days: [5] }, { id: "a_2", days: [8, 11], every: 4 }]);
+  expect(on(third, "2027-01-13")).toEqual(["01-01", "01-04", "01-07", "01-08", "01-11", "01-12"]);
   const earlier = shiftPlan(only({ days: [1], every: 7 }), "2027-01-11", "2027-01-04", TODAY);
-  expect(on(earlier, "2027-01-20")).toEqual(["12-28", "01-04", "01-11", "01-18"]);
+  expect(on(earlier, "2027-01-20")).toEqual(["01-04", "01-11", "01-18"]);
   const short = shiftPlan(only({ days: [1], every: 7 }, { end: "2027-01-12" }), "2027-01-11", "2027-01-14", TODAY);
   valid(short);
-  expect(on(short)).toEqual(["12-28", "01-04"]);
+  expect(on(short)).toEqual(["01-04"]);
   expect(pushed).toMatchObject({ end: 91, goals: [{ day: 49 }] });
   expect(occurrences(pushed, "2027-03-15", "2027-03-31").at(-1)!.date).toBe(lastDate(pushed));
   expect(shiftPlan(weekly, "2026-12-21", "2027-01-04", TODAY)).toEqual({ ...weekly, start: "2027-01-04" });
@@ -220,7 +220,7 @@ test("old forms are not accepted, and the server says what is stored in one", as
   const old = { ...weekly, repeat_every: 7 } as Plan;
   const { diary, store } = setup();
   await expect(diary.addPlan(old)).rejects.toThrow("repeat_every");
-  await store.addPlan(old);
+  await store.addPlan(old, NOW.toISOString());
   expect((await diary.misfits()).join()).toContain("plan winter_base");
 });
 
@@ -413,4 +413,46 @@ test("the AI can write exceptions in a new plan", async () => {
   const { plan, problems } = await diary.interpretPlan(say("strength on Mondays, but not 17 May or from 1 July to 15 August"), ZONE);
   expect(problems).toEqual([]);
   expect(sessionsOf(plan)[0]).toMatchObject({ except: ["2027-05-17", { from: "2027-07-01", to: "2027-08-15" }] });
+});
+
+/** The same plan, saved at these times with these weekdays. */
+const savedAt = (...saves: [string, NonNullable<PlanSession["weekdays"]>[number]][]): StoredPlan => {
+  const all = saves.map(([at, weekday], i) => ({ revision: i + 1, at, plan: only({ weekdays: [weekday] }) }));
+  return { ...all.at(-1)!, versions: all.slice(0, -1) };
+};
+
+test("days that are over follow the plan as it was then", () => {
+  const stored = savedAt(["2027-01-05T10:00:00Z", "monday"], ["2027-01-05T11:00:00Z", "tuesday"], ["2027-01-15T22:30:00Z", "friday"], ["2027-01-15T23:30:00Z", "saturday"]);
+  const seen = (timeZone: string) => agenda([editions(stored, timeZone)], [{ planned: "x/a", date: "2027-01-06", id: "l" }], "2026-12-28", "2027-01-24").map((i) => `${i.date.slice(5)}${i.done ? " done" : ""}`);
+  // The first day's last version also goes for the days before it, and a day goes by its last version.
+  expect(seen("UTC")).toEqual(["12-29", "01-05 done", "01-12", "01-16", "01-23"]);
+  // In Oslo, the last one was saved on the 16th.
+  expect(editions(stored, ZONE).map((e) => e.from)).toEqual(["", "2027-01-15", "2027-01-16"]);
+  expect(seen(ZONE)).toEqual(["12-29", "01-05 done", "01-12", "01-15", "01-16", "01-23"]);
+});
+
+test("versions that no day ended with need not be sent", () => {
+  const stored = savedAt(["2027-01-05T10:01:00Z", "monday"], ["2027-01-05T10:14:00Z", "tuesday"], ["2027-01-05T10:16:00Z", "wednesday"], ["2027-01-05T10:20:00Z", "friday"]);
+  const sent = withoutDrafts(stored);
+  expect(sent.versions.map((v) => v.revision)).toEqual([2]);
+  for (const zone of ["UTC", "Asia/Kathmandu", "America/St_Johns"]) expect(editions(sent, zone)).toEqual(editions(stored, zone));
+});
+
+test("every version is kept, and the AI sees what was planned before", async () => {
+  let now = new Date("2026-12-28T08:00:00Z");
+  const { diary, prompts } = setup([{ questions: ["?"], changes: [] }], { now: () => now });
+  await diary.addPlan(weekly);
+  now = NOW;
+  const tuesdays = moveSession(weekly, "strength", "2026-12-28", "2026-12-29", true, TODAY);
+  const saved = await diary.replacePlan("winter_base", 1, tuesdays);
+  expect(saved.versions).toEqual([{ revision: 1, at: "2026-12-28T08:00:00.000Z", plan: weekly }]);
+  // An undo is a version too.
+  await diary.replacePlan("winter_base", 2, weekly);
+  expect((await diary.planVersions("winter_base")).map((v) => [v.revision, v.plan])).toEqual([[1, weekly], [2, tuesdays], [3, weekly]]);
+  await diary.replacePlan("winter_base", 3, tuesdays);
+  await diary.interpretPlan(say("hm"), ZONE, tuesdays, true);
+  expect(prompts[0]!.user).toContain("2026-12-28 Monday: strength");
+  expect(prompts[0]!.user).not.toContain("2026-12-29 Tuesday: strength");
+  expect(prompts[0]!.user).toContain("2027-01-05 Tuesday: strength");
+  await expect(diary.planVersions("other")).rejects.toThrow("no longer exists");
 });

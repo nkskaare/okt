@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import type { DiaryStore, LanguageModel, RecordingReader, Specification, Transcriber } from "./ports.ts";
-import type { Alias, FrozenPack, Log, Measurement, Plan, Problem, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "./types.ts";
+import type { Alias, FrozenPack, Log, Measurement, Plan, PlanVersion, Problem, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "./types.ts";
 import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { ChangeAnswer, PlanAnswer, planSchema, planSystemPrompt, planUserPrompt, toPlanDraft, type PlanContext, type PlanDraft } from "./draft-plan.ts";
-import { inOrder, plannedSession, sessionsOf, type Logged } from "./plans.ts";
+import { editions, inOrder, plannedSession, sessionsOf, withoutDrafts, type Logged } from "./plans.ts";
 import { Definitions } from "./definitions.ts";
 import { isPrerelease, latestPins, logIdOf, readPack } from "./packs.ts";
 import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
@@ -122,7 +122,7 @@ export class Diary {
       height: await this.outside.store.height(),
       bodyMass: await this.latestBodyMass(),
       logs: await this.outside.store.logs(),
-      plans: await this.outside.store.plans(),
+      plans: (await this.outside.store.plans()).map(withoutDrafts),
       aliases: await this.outside.store.aliases(),
       dimensions: this.outside.spec.dimensions,
       model: this.outside.model?.name ?? null,
@@ -154,7 +154,7 @@ export class Diary {
     const pins = await this.pinsOf(logId, packs);
     const definitions = definitionsFor(pins, packs);
     const aliases = (await store.aliases()).filter((a) => definitions.exercise(a.exercise));
-    const planned = current?.planned ? plannedSession((await this.outside.store.plans()).map((p) => p.plan), current.planned) : undefined;
+    const planned = current?.planned ? plannedSession(await store.plans(), current.planned) : undefined;
     const context: Context = { said, current, planned, definitions, aliases, timeZone, dimensions: spec.dimensions, today: dateIn(this.now(), timeZone) };
 
     return this.askTwice(Answer, (previous) => model.complete({ system: systemPrompt(context), user: userPrompt(context, previous), schema: answerSchema() }), (answer) => {
@@ -197,10 +197,13 @@ export class Diary {
     const { packs } = await this.allPacks();
     const pins = await this.pinsOf(undefined, packs);
     const definitions = definitionsFor(pins, packs);
+    const plans = await store.plans();
+    const own = saved ? plans.find((p) => p.plan.plan === current!.plan) : undefined;
     const context: PlanContext = {
+      history: own && editions(own, timeZone),
       said, current, saved, definitions, dimensions: spec.dimensions, pins,
       aliases: (await store.aliases()).filter((a) => definitions.exercise(a.exercise)), today: dateIn(this.now(), timeZone),
-      others: (await this.outside.store.plans()).map((p) => p.plan).filter((p) => p.plan !== current?.plan),
+      others: plans.map((p) => p.plan).filter((p) => p.plan !== current?.plan),
       logged: saved ? (await store.sessions(200)).flatMap((s): Logged[] => (s.session.planned ? [{ planned: s.session.planned, date: s.session.start.slice(0, 10), id: s.id }] : [])) : [],
     };
     return this.askTwice<PlanAnswer | ChangeAnswer, PlanDraft>(saved ? ChangeAnswer : PlanAnswer,
@@ -226,21 +229,29 @@ export class Diary {
   async addPlan(plan: Plan): Promise<StoredPlan> {
     const problems = this.checkPlan(plan, (await this.allPacks()).packs);
     if (problems.length) throw new Invalid(problems);
-    const stored = await this.outside.store.addPlan(inOrder(plan));
+    const stored = await this.outside.store.addPlan(inOrder(plan), this.now().toISOString());
     if (!stored) throw new Conflict(`There is already a plan called ${plan.plan}. Give this one another name.`);
-    return stored;
+    return withoutDrafts(stored);
   }
 
   async replacePlan(id: string, revision: number, plan: Plan): Promise<StoredPlan> {
     if (plan.plan !== id) throw new Invalid([{ code: "plan", where: "plan", message: `must stay ${id}, since sessions you have logged refer to it.` }]);
     const problems = this.checkPlan(plan, (await this.allPacks()).packs);
     if (problems.length) throw new Invalid(problems);
-    const stored = await this.outside.store.replacePlan(revision, inOrder(plan));
+    const stored = await this.outside.store.replacePlan(revision, inOrder(plan), this.now().toISOString());
     if (!stored) throw new Conflict("This plan was changed or deleted somewhere else. Reload and try again.");
-    return stored;
+    return withoutDrafts(stored);
   }
 
-  /** What was logged from it stays. */
+  /** Every version of a plan, oldest first. */
+  async planVersions(id: string): Promise<PlanVersion[]> {
+    const found = (await this.outside.store.plans()).find((p) => p.plan.plan === id);
+    if (!found) throw new NotFound("This plan no longer exists.");
+    const { versions, ...latest } = found;
+    return [...versions, latest];
+  }
+
+  /** With all its versions. What was logged from it stays. */
   async deletePlan(id: string, revision: number): Promise<void> {
     if (!(await this.outside.store.deletePlan(id, revision))) throw new Conflict("This plan was changed or deleted somewhere else. Reload and try again.");
   }

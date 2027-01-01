@@ -32,9 +32,10 @@ export interface DiaryStore {
   /** By ID. */
   plans(): Promise<StoredPlan[]>;
   /** Null if the ID is taken. */
-  addPlan(plan: Plan): Promise<StoredPlan | null>;
-  /** Null if the stored revision is no longer the given one. */
-  replacePlan(revision: number, plan: Plan): Promise<StoredPlan | null>;
+  addPlan(plan: Plan, at: string): Promise<StoredPlan | null>;
+  /** Keeps the one before among the versions. Null if the stored revision is no longer the given one. */
+  replacePlan(revision: number, plan: Plan, at: string): Promise<StoredPlan | null>;
+  /** With all its versions. */
   deletePlan(id: string, revision: number): Promise<boolean>;
   aliases(): Promise<Alias[]>;
   putAlias(alias: Alias): Promise<void>;

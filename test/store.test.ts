@@ -91,17 +91,22 @@ describe.each(stores)("%s", (_name, open) => {
     expect(await store.session("nonsense")).toBeNull();
   });
 
-  test("plans", async () => {
+  test("plans, with every version", async () => {
     const store = await open();
-    const plan = { plan: "winter", version: "0.1" as const, packs: ["core@0.1"], sessions: [{ id: "a", days: [1, 3] }] };
-    expect(await store.addPlan(plan)).toEqual({ revision: 1, plan });
-    expect(await store.addPlan({ ...plan, start: "2026-12-28" })).toBeNull();
-    expect(await store.replacePlan(1, { ...plan, start: "2026-12-28" })).toMatchObject({ revision: 2 });
-    expect(await store.replacePlan(1, plan)).toBeNull();
-    await store.addPlan({ ...plan, plan: "autumn" });
-    expect(await store.plans()).toEqual([{ revision: 1, plan: { ...plan, plan: "autumn" } }, { revision: 2, plan: { ...plan, start: "2026-12-28" } }]);
+    const plan = { plan: "winter", version: "0.1" as const, packs: ["core@0.1"], description: "$at", sessions: [{ id: "a", days: [1, 3] }] };
+    const [first, second, third] = ["2026-12-28T10:00:00.000Z", "2026-12-29T10:00:00.000Z", "2026-12-30T10:00:00.000Z"] as const;
+    const one = { revision: 1, at: first, plan };
+    expect(await store.addPlan(plan, first)).toEqual({ ...one, versions: [] });
+    expect(await store.addPlan({ ...plan, start: "2026-12-28" }, second)).toBeNull();
+    const two = { revision: 2, at: second, plan: { ...plan, start: "2026-12-28" } };
+    expect(await store.replacePlan(1, two.plan, second)).toEqual({ ...two, versions: [one] });
+    expect(await store.replacePlan(1, plan, third)).toBeNull();
+    // What is gone from the plan is gone, and nothing in it is read as a command.
+    expect(await store.replacePlan(2, plan, third)).toEqual({ revision: 3, at: third, plan, versions: [one, two] });
+    await store.addPlan({ ...plan, plan: "autumn" }, first);
+    expect((await store.plans()).map((p) => [p.plan.plan, p.versions.length])).toEqual([["autumn", 0], ["winter", 2]]);
     expect(await store.deletePlan("winter", 1)).toBe(false);
-    expect(await store.deletePlan("winter", 2)).toBe(true);
+    expect(await store.deletePlan("winter", 3)).toBe(true);
     expect(await store.plans()).toHaveLength(1);
   });
 

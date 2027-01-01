@@ -17,10 +17,17 @@ export interface StoredSession {
   revision: number;
   session: Session;
 }
-/** Found by the ID in the plan. Unlike a log, it may change at any time. */
-export interface StoredPlan {
+/** A plan as it was saved at one time. */
+export interface PlanVersion {
   revision: number;
+  /** When it was saved, in UTC. */
+  at: string;
   plan: Plan;
+}
+/** Found by the ID in the plan. Unlike a log, it may change at any time, but every version is kept. */
+export interface StoredPlan extends PlanVersion {
+  /** The ones before this, oldest first. */
+  versions: PlanVersion[];
 }
 export interface FrozenPack {
   /** pack@version */

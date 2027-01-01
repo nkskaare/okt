@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Plan, PlanEntry, PlanExerciseEntry, PlannedSet, PlanSession, Problem } from "./types.ts";
 import { atLeastOne, clean, ending, numbersIn, opening, tagsOf, vocabulary, weekdayOf, type Context as SessionContext } from "./interpret.ts";
-import { addSession, agenda, asId, changeSession, endPlan, freeId, moveSession, removeSession, shiftPlan, sessionsOf, skipDates, skipSession, WEEKDAYS, withPins, type Logged } from "./plans.ts";
+import { addSession, agenda, asId, changeSession, endPlan, freeId, moveSession, removeSession, shiftPlan, sessionsOf, skipDates, skipSession, WEEKDAYS, withPins, type Edition, type Logged } from "./plans.ts";
 import { dimensionOf, parseEffort } from "./units.ts";
 import { parseLevels, parseTarget } from "./targets.ts";
 import { addDays } from "./time.ts";
@@ -54,6 +54,8 @@ export type ChangeAnswer = z.infer<typeof ChangeAnswer>;
 export interface PlanContext extends Pick<SessionContext, "said" | "definitions" | "dimensions" | "aliases" | "today"> {
   /** The plan as it stands. */
   current?: Plan;
+  /** What it said on days that are over. */
+  history?: Edition[];
   /** It is saved, so only change it. */
   saved: boolean;
   /** Packs a new plan uses. */
@@ -145,12 +147,12 @@ export const planSystemPrompt = (context: PlanContext) => `${context.saved ? CHA
 
 /** Weeks of the schedule the AI sees. */
 const WEEKS = 8;
-export function planUserPrompt({ said, current, saved, aliases, today, logged, others }: PlanContext, previous?: { answer: unknown; problems: Problem[] }): string {
+export function planUserPrompt({ said, current, saved, aliases, today, logged, others, history }: PlanContext, previous?: { answer: unknown; problems: Problem[] }): string {
   const parts = opening(today, aliases);
   if (current && !saved) parts.push(`Current plan:\n${toYaml(current)}`);
   else if (current) {
     parts.push(`Sessions in the plan:\n${toYaml(sessionsOf(current).map((s) => (s.days && !s.every ? { ...s, days: "see the schedule" } : s)))}`);
-    const items = agenda([current], logged, addDays(today, -7), addDays(today, WEEKS * 7));
+    const items = agenda([history ?? current], logged, addDays(today, -7), addDays(today, WEEKS * 7));
     if (items.length) parts.push(`Schedule, from a week ago to ${WEEKS} weeks ahead:\n${items.map((i) => `${i.date} ${weekdayOf(i.date)}: ${i.session.id}${i.done ? " (done)" : ""}`).join("\n")}`);
     else parts.push("The plan has no dates. Its sessions are done in turn, or it has not started.");
   }

@@ -1,5 +1,5 @@
-import type { Plan, PlanSession, Weekday } from "./types.ts";
-import { addDays, daysBetween, mondayOf } from "./time.ts";
+import type { Plan, PlanSession, PlanVersion, StoredPlan, Weekday } from "./types.ts";
+import { addDays, dateIn, daysBetween, mondayOf } from "./time.ts";
 
 // Reading and changing a plan. Every change gives a new plan document that follows
 // the spec, and the server validates it like any other.
@@ -62,6 +62,36 @@ export function occurrences(plan: Plan, from: string, to: string): Occurrence[] 
   return sessionsOf(plan).flatMap((session) => dates(session).filter((d) => d >= first && d <= last && !session.except?.map(rangeOf).some((e) => d >= e.from && d <= e.to)).map((date) => ({ plan, session, date }))).sort(byDate);
 }
 
+/** A plan as it was from a date until the next one. */
+export interface Edition {
+  from: string;
+  plan: Plan;
+}
+/**
+ * What a plan said day by day: the last version saved by the end of the day. So a
+ * change never alters what was planned before it. Days before the first version
+ * get that one.
+ */
+export function editions({ versions, ...latest }: StoredPlan, timeZone: string): Edition[] {
+  const byDay = new Map([...versions, latest].map((v) => [dateIn(new Date(v.at), timeZone), v.plan]));
+  return [...byDay].map(([from, plan], i) => ({ from: i ? from : "", plan }));
+}
+const planned = (plan: Plan | Edition[], from: string, to: string): Occurrence[] =>
+  !Array.isArray(plan) ? occurrences(plan, from, to) : plan.flatMap((e, i) => {
+    const next = plan[i + 1];
+    const last = next && next.from <= to ? addDays(next.from, -1) : to;
+    return occurrences(e.plan, e.from > from ? e.from : from, last);
+  });
+const QUARTER = 15 * 60_000;
+/**
+ * Without versions that no day ended with. All time zones are whole quarters from UTC,
+ * so of those saved in the same quarter only the last can be one.
+ */
+export function withoutDrafts(stored: StoredPlan): StoredPlan {
+  const quarter = (v: PlanVersion) => Math.floor(Date.parse(v.at) / QUARTER);
+  return { ...stored, versions: stored.versions.filter((v, i, all) => quarter(v) !== quarter(all[i + 1] ?? stored)) };
+}
+
 /** A logged session that says which planned one it was. */
 export interface Logged {
   /** plan/session */
@@ -76,8 +106,8 @@ export interface Item extends Occurrence {
 /** A session done this many days early or late, or any day that week, still counts as the planned one. */
 const NEAR = 3;
 /** All plans together, with what was done. A session that was moved in life but not in the plan goes with the nearest one. */
-export function agenda(plans: Plan[], logged: Logged[], from: string, to: string): Item[] {
-  const items: Item[] = plans.flatMap((p) => occurrences(p, addDays(from, -9), addDays(to, 9)));
+export function agenda(plans: (Plan | Edition[])[], logged: Logged[], from: string, to: string): Item[] {
+  const items: Item[] = plans.flatMap((p) => planned(p, addDays(from, -9), addDays(to, 9)));
   const same = (item: Item, l: Logged) => !item.done && l.planned === `${item.plan.plan}/${item.session.id}`;
   const left = logged.filter((l) => {
     const item = items.find((i) => i.date === l.date && same(i, l));
@@ -164,22 +194,27 @@ function notMissed(id: string, date: string, today: string) {
   if (date < today) throw new Error(`${id} on ${date} is over. The plan stays as it was, and the log shows it was not done.`);
 }
 
+/** A session that was missed, on a day to come. */
+export function planAgain(plan: Plan, session: PlanSession, to: string, today: string): Plan {
+  notMissed(session.id, to, today);
+  if (occurrences(plan, to, to).some((o) => o.session.id === session.id)) throw new Error("The same session is already planned on that day.");
+  return addSession(plan, session, to, false);
+}
+
 /** Only this one, unless `every`. One that was missed stays, and is planned again on the new date. One time of a session that repeats is skipped, and done as a session of its own on the new date. */
 export function moveSession(plan: Plan, id: string, from: string, to: string, every: boolean, today: string): Plan {
   const session = on(plan, id, from);
   if (from === to) return plan;
   inside(plan, to);
-  if (!every) {
-    notMissed(id, to, today);
-    if (occurrences(withSessions(plan, [session]), to, to).length) throw new Error("The same session is already planned on that day.");
-    if (from < today) return addSession(plan, session, to, false);
-  }
+  // Made before the other is taken out, so it is checked against the plan as it is.
+  const again = every ? plan : planAgain(plan, session, to, today);
+  if (!every && from < today) return again;
   const by = daysBetween(from, to);
   const day = dayOf(plan, from);
   const { weekdays, days, every: length } = session;
   if (session.date !== undefined) return put(plan, id, { ...session, date: to });
   if (!repeats(session)) return onDays(plan, session, days!.map((d) => ((every ? together(day)(d) : d === day) ? d + by : d)));
-  if (!every) return addSession(skipSession(plan, id, from, false, today), session, to, false);
+  if (!every) return skipSession(again, id, from, false, today);
   // A single time that was skipped is still skipped. Ranges, such as a holiday, stay put.
   const moves = (date: string) => (weekdays ? weekdayIn(date) === weekdayIn(from) : (dayOf(plan, date) - day) % length! === 0);
   const shift = weekdays ? WEEKDAYS.indexOf(weekdayIn(to)) - WEEKDAYS.indexOf(weekdayIn(from)) : by % length!;
@@ -246,10 +281,10 @@ export function shiftPlan(plan: Plan, from: string, to: string, today: string): 
       return [lost ? except(session, first, addDays(to, -1)) : session];
     }
     if (!every) return [{ ...session, days: [...new Set(days!.map(later))].sort((a, b) => a - b) }];
-    // The rhythm changes on the way, so it is one session until then and another from then on.
+    // The rhythm changes on the way, so it is one session until then and another from then on. Days that are over are in the versions before.
     const ahead = days!.map((d) => later(d + Math.max(0, Math.ceil((day - d) / every)) * every)).filter((d) => end === null || dateOf(plan, d) <= end).sort((a, b) => a - b);
     const again = (d: number) => ahead.some((a) => d >= a && (d - a) % every === 0);
-    const before = occurrences(withSessions(plan, [session]), plan.start!, addDays(from, -1)).map((o) => dayOf(plan, o.date)).filter((d) => !again(d));
+    const before = occurrences(withSessions(plan, [session]), today, addDays(from, -1)).map((o) => dayOf(plan, o.date)).filter((d) => !again(d));
     const parts = [...(before.length ? [{ ...contentsOf(session), days: before }] : []), ...(ahead.length ? [{ ...session, days: ahead }] : [])];
     return parts.map((part, i) => {
       const id = i ? freeId(session.id, taken) : session.id;
@@ -306,9 +341,9 @@ export function withPins(plan: Plan, pins: string[]): Plan {
   const name = (pin: string) => pin.split("@")[0];
   return { ...plan, packs: [...plan.packs, ...pins.filter((p) => !plan.packs.some((q) => name(q) === name(p)))] };
 }
-/** The planned session that a log refers to, if the plan still has it. */
-export const plannedSession = (plans: Plan[], planned: string | undefined): PlanSession | undefined =>
-  plans.flatMap((p) => sessionsOf(p).filter((s) => `${p.plan}/${s.id}` === planned))[0];
+/** The planned session that a log refers to, as it was last. */
+export const plannedSession = (plans: StoredPlan[], planned: string | undefined): PlanSession | undefined =>
+  plans.flatMap((p) => [p.plan, ...p.versions.map((v) => v.plan).reverse()]).flatMap((p) => sessionsOf(p).filter((s) => `${p.plan}/${s.id}` === planned))[0];
 
 /** How hard a session is that should not come right after another, on the spec's scale from 1 to 5. */
 const HARD = 4;

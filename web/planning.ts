@@ -1,5 +1,5 @@
 import { asDone, progress } from "../src/core/planned.ts";
-import { agenda, nextInTurn, type Item, type Logged } from "../src/core/plans.ts";
+import { agenda, editions, nextInTurn, type Item, type Logged } from "../src/core/plans.ts";
 import { formatTarget } from "../src/core/targets.ts";
 import { dateIn } from "../src/core/time.ts";
 import type { Dimensions, Plan, PlanSession, StoredPlan } from "../src/core/types.ts";
@@ -22,7 +22,7 @@ export interface Planned {
 }
 /** What is planned for a date, and what is next in the plans that are done in turn. */
 export function plannedFor(plans: StoredPlan[], logged: Logged[], date: string): Planned[] {
-  const dated: Item[] = agenda(plans.map((p) => p.plan), logged, date, date);
+  const dated: Item[] = agenda(plans.map((p) => editions(p, timeZone)), logged, date, date);
   return [...dated, ...plans.flatMap(({ plan }) => {
     const session = nextInTurn(plan, logged, date);
     return session ? [{ plan, session }] : [];

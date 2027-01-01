@@ -91,6 +91,7 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
     const body = z.object({ plan, revision }).parse(await c.req.json());
     return c.json(await diary.replacePlan(c.req.param("id"), body.revision, body.plan));
   });
+  app.get("/api/plans/:id/versions", async (c) => c.json(await diary.planVersions(c.req.param("id"))));
   app.delete("/api/plans/:id", async (c) => {
     await diary.deletePlan(c.req.param("id"), revision.parse(c.req.query("revision")));
     return c.body(null, 204);

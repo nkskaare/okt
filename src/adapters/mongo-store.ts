@@ -152,8 +152,8 @@ export class MongoStore implements DiaryStore {
   async plans() {
     return (await this.planDocs.find().sort({ _id: 1 }).toArray()).map(({ _id, ...stored }) => stored);
   }
-  async addPlan(plan: Plan) {
-    const stored = { revision: 1, plan };
+  async addPlan(plan: Plan, at: string) {
+    const stored = { revision: 1, at, plan, versions: [] };
     try {
       await this.planDocs.insertOne({ _id: plan.plan, ...stored });
       return stored;
@@ -162,9 +162,15 @@ export class MongoStore implements DiaryStore {
       return null;
     }
   }
-  async replacePlan(revision: number, plan: Plan) {
-    const stored = { revision: revision + 1, plan };
-    return (await this.planDocs.replaceOne({ _id: plan.plan, revision }, stored)).matchedCount ? stored : null;
+  async replacePlan(revision: number, plan: Plan, at: string) {
+    // In one step, so no version can be lost.
+    const doc = await this.planDocs.findOneAndUpdate({ _id: plan.plan, revision }, [{ $set: {
+      versions: { $concatArrays: ["$versions", [{ revision: "$revision", at: "$at", plan: "$plan" }]] },
+      revision: revision + 1, at, plan: { $literal: plan },
+    } }], { returnDocument: "after" });
+    if (!doc) return null;
+    const { _id, ...stored } = doc;
+    return stored;
   }
   async deletePlan(id: string, revision: number) {
     return (await this.planDocs.deleteOne({ _id: id, revision })).deletedCount > 0;

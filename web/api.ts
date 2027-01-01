@@ -1,4 +1,4 @@
-import type { Alias, Dimensions, Log, Measurement, Pack, Plan, Session, StoredMeasurement, StoredPlan, StoredSession } from "../src/core/types.ts";
+import type { Alias, Dimensions, Log, Measurement, Pack, Plan, PlanVersion, Session, StoredMeasurement, StoredPlan, StoredSession } from "../src/core/types.ts";
 import type { Analytics, Curve } from "../src/core/analytics.ts";
 import type { Slice, View } from "../src/core/views.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
@@ -98,6 +98,7 @@ export const api = {
   readPlan: (yaml: string) => call<Plan>("POST", "/plans/read", { yaml }),
   addPlan: (plan: Plan) => call<StoredPlan>("POST", "/plans", { plan }),
   replacePlan: (revision: number, plan: Plan) => call<StoredPlan>("PUT", `/plans/${plan.plan}`, { plan, revision }),
+  planVersions: (id: string) => call<PlanVersion[]>("GET", `/plans/${id}/versions`),
   deletePlan: (id: string, revision: number) => call<void>("DELETE", `/plans/${id}?revision=${revision}`),
   addPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),
   usePack: (name: string, on: boolean) => call<void>("PUT", `/packs/${encodeURIComponent(name)}`, { on }),

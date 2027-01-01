@@ -97,7 +97,7 @@ export const api = {
   interpretPlan: (said: Line[], current?: Plan, saved = false) => call<PlanDraft>("POST", "/plans/interpret", { said, timeZone, current, saved }),
   readPlan: (yaml: string) => call<Plan>("POST", "/plans/read", { yaml }),
   addPlan: (plan: Plan) => call<StoredPlan>("POST", "/plans", { plan }),
-  replacePlan: (revision: number, plan: Plan) => call<StoredPlan>("PUT", `/plans/${plan.plan}`, { plan, revision }),
+  replacePlan: (revision: number, plan: Plan, message?: string) => call<StoredPlan>("PUT", `/plans/${plan.plan}`, { plan, revision, message: message?.slice(0, 500) }),
   planVersions: (id: string) => call<PlanVersion[]>("GET", `/plans/${id}/versions`),
   deletePlan: (id: string, revision: number) => call<void>("DELETE", `/plans/${id}?revision=${revision}`),
   addPack: (yaml: string) => call<{ id: string }>("POST", "/packs", { yaml }),

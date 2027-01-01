@@ -234,11 +234,11 @@ export class Diary {
     return withoutDrafts(stored);
   }
 
-  async replacePlan(id: string, revision: number, plan: Plan): Promise<StoredPlan> {
+  async replacePlan(id: string, revision: number, plan: Plan, message?: string): Promise<StoredPlan> {
     if (plan.plan !== id) throw new Invalid([{ code: "plan", where: "plan", message: `must stay ${id}, since sessions you have logged refer to it.` }]);
     const problems = this.checkPlan(plan, (await this.allPacks()).packs);
     if (problems.length) throw new Invalid(problems);
-    const stored = await this.outside.store.replacePlan(revision, inOrder(plan), this.now().toISOString());
+    const stored = await this.outside.store.replacePlan(revision, inOrder(plan), this.now().toISOString(), message);
     if (!stored) throw new Conflict("This plan was changed or deleted somewhere else. Reload and try again.");
     return withoutDrafts(stored);
   }

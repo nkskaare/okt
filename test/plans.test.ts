@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { createApp } from "../src/http.ts";
 import { ChangeAnswer, type PlanAnswer } from "../src/core/draft-plan.ts";
 import { addPlanned, asDone, progress } from "../src/core/planned.ts";
-import { activeIn, addSession, agenda, asId, changesBetween, changeSession, clashes, editions, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipDates, skipSession, waiting, withoutDrafts } from "../src/core/plans.ts";
+import { activeIn, addSession, agenda, asId, changesBetween, changeSession, clashes, editions, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipDates, skipSession, summaryOf, waiting, withoutDrafts } from "../src/core/plans.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget } from "../src/core/targets.ts";
 import type { Plan, PlanSession, Session, StoredPlan } from "../src/core/types.ts";
 import { toYaml } from "../src/core/yaml.ts";
@@ -455,4 +455,11 @@ test("every version is kept, and the AI sees what was planned before", async () 
   expect(prompts[0]!.user).not.toContain("2026-12-29 Tuesday: strength");
   expect(prompts[0]!.user).toContain("2027-01-05 Tuesday: strength");
   await expect(diary.planVersions("other")).rejects.toThrow("no longer exists");
+});
+
+test("a change nobody described gets a summary", () => {
+  const more = addSession({ ...weekly, end: 70 }, { id: "easy_ride" }, "2027-01-02", false);
+  expect(summaryOf(weekly, more)).toBe("Added easy ride, changed the end");
+  expect(summaryOf(weekly, skipSession(removeSession(weekly, "long_run"), "strength", "2026-12-31", false, TODAY))).toBe("Removed long run, changed strength");
+  expect(summaryOf(weekly, weekly)).toBe("Saved without changes to the sessions");
 });

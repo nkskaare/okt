@@ -138,10 +138,10 @@ function App() {
     keepKnown(next);
     return next;
   }), []);
-  const savePlan = useCallback(async (plan: Plan, revision?: number) => {
+  const savePlan = useCallback(async (plan: Plan, revision?: number, message?: string) => {
     // Sending to a sleeping computer hangs instead of failing.
     if (!(await reachable())) throw new Offline();
-    const stored = revision === undefined ? await api.addPlan(plan) : await api.replacePlan(revision, plan);
+    const stored = revision === undefined ? await api.addPlan(plan) : await api.replacePlan(revision, plan, message);
     showPlans((plans) => [...plans.filter((p) => p.plan.plan !== plan.plan), stored].sort((a, b) => (a.plan.plan < b.plan.plan ? -1 : 1)));
     return stored;
   }, [showPlans]);

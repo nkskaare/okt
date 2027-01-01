@@ -1,11 +1,12 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, CircleCheck, FileText, MessageSquareText, Pencil, Play } from "lucide-react";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Line } from "../src/core/interpret.ts";
-import { activeIn, addSession, agenda, asId, changesBetween, changeSession, dateOf, dayOf, editions, endPlan, isInTurn, lastDate, moveSession, nextInTurn, occurrences, planAgain, repeats, sessionsOf, shiftPlan, skipDates, skipSession, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
+import { activeIn, addSession, agenda, asId, changesBetween, changeSession, dateOf, dayOf, editions, endPlan, isInTurn, lastDate, moveSession, nextInTurn, occurrences, planAgain, repeats, sessionsOf, shiftPlan, skipDates, skipSession, summaryOf, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
 import type { Dimensions, Goal, Plan, PlanExerciseEntry, PlanSession, PlanVersion, StoredPlan } from "../src/core/types.ts";
+import { diffLines } from "../src/core/diff.ts";
 import { formatTarget } from "../src/core/targets.ts";
 import { toYaml } from "../src/core/yaml.ts";
 import { api, timeZone, type Overview } from "./api.ts";
@@ -31,7 +32,7 @@ interface Props {
   busy: string;
   run: Run;
   /** Saves a plan, new or changed, and shows it. */
-  onPlan(plan: Plan, revision?: number): Promise<StoredPlan>;
+  onPlan(plan: Plan, revision?: number, message?: string): Promise<StoredPlan>;
   onDelete(stored: StoredPlan): Promise<void>;
   onStart(item: Planned): void;
   onDone(item: Planned): void;
@@ -46,15 +47,15 @@ export function PlanPage(props: Props) {
   const [adding, setAdding] = useState(false);
 
   /** Every change to a saved plan goes through here, so it can be undone. */
-  const saveAll = (changed: [StoredPlan, (plan: Plan) => Plan][], what: string) => run("Saving", async () => {
+  const saveAll = (changed: [StoredPlan, (plan: Plan) => Plan][], what: string, message = what) => run("Saving", async () => {
     const before: { plan: Plan; revision: number }[] = [];
     for (const [stored, change] of changed) {
-      const saved = await onPlan(change(withPins(stored.plan, overview.pins)), stored.revision);
+      const saved = await onPlan(change(withPins(stored.plan, overview.pins)), stored.revision, message.replace(/\.$/, ""));
       before.push({ plan: stored.plan, revision: saved.revision });
       setUndo({ before: [...before], what });
     }
   });
-  const save: Save = (stored, what, change) => saveAll([[stored, change]], what);
+  const save: Save = (stored, what, change, message) => saveAll([[stored, change]], what, message);
 
   if (open) {
     return <PlanReview open={open} setOpen={setOpen} overview={overview} definitions={definitionsFor(open.plan.packs)} busy={busy} run={run}
@@ -69,7 +70,7 @@ export function PlanPage(props: Props) {
         <>
           {undo && (
             <p className="flex items-center justify-between gap-4 bg-panel px-4 py-2" role="status">{undo.what}
-              <button className={quiet} disabled={!!busy} onClick={() => void run("Saving", async () => { for (const { plan, revision } of undo.before) await onPlan(plan, revision); setUndo(null); })}>Undo</button></p>
+              <button className={quiet} disabled={!!busy} onClick={() => void run("Saving", async () => { for (const { plan, revision } of undo.before) await onPlan(plan, revision, `Undo: ${undo.what.replace(/\.$/, "")}`); setUndo(null); })}>Undo</button></p>
           )}
           <Week {...props} week={week} setWeek={setWeek} save={save} />
           <InTurn {...props} save={save} />
@@ -124,8 +125,8 @@ function AddPlan({ overview, busy, run, setOpen }: Props & { setOpen(open: OpenP
   );
 }
 
-type Save = (stored: StoredPlan, what: string, change: (plan: Plan) => Plan) => Promise<void>;
-type SaveAll = (changed: [StoredPlan, (plan: Plan) => Plan][], what: string) => Promise<void>;
+type Save = (stored: StoredPlan, what: string, change: (plan: Plan) => Plan, message?: string) => Promise<void>;
+type SaveAll = (changed: [StoredPlan, (plan: Plan) => Plan][], what: string, message?: string) => Promise<void>;
 
 function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek(week: string): void; save: Save }) {
   const { overview, logged } = props;
@@ -354,7 +355,7 @@ function AskForChange({ overview, busy, run, saveAll }: Props & { saveAll: SaveA
           {!changes.length && !ends && <p>This changes the plan more than eight weeks ahead.</p>}
           <Clashes plans={[current.draft.plan, ...plans.filter((p) => p !== stored).map((p) => leave(p.plan))]} from={today()} to={addDays(today(), 20)} />
           {unsaid.length > 0 && <p className={notice}>Not in your words, so check: {unsaid.join(", ")}</p>}
-          <div className="flex gap-2"><button className={primary} disabled={!!busy} onClick={() => void saveAll([[stored, () => current.draft.plan], ...others.map((p): [StoredPlan, (plan: Plan) => Plan] => [p, leave])], others.length ? "The plans are changed." : "The plan is changed.").then(() => setAsked(null))}>Change the plan</button><button onClick={() => setAsked(null)}>Drop it</button></div>
+          <div className="flex gap-2"><button className={primary} disabled={!!busy} onClick={() => void saveAll([[stored, () => current.draft.plan], ...others.map((p): [StoredPlan, (plan: Plan) => Plan] => [p, leave])], others.length ? "The plans are changed." : "The plan is changed.", current.said.filter((l) => l.from === "user").map((l) => l.text).join(" / ")).then(() => setAsked(null))}>Change the plan</button><button onClick={() => setAsked(null)}>Drop it</button></div>
         </div>
       )}
       {current && same && !questions.length && !problems.length && <p className={hint}>Nothing in the plan would change.</p>}
@@ -396,25 +397,42 @@ function showGoal(goal: Goal, plan: Plan, definitions: Definitions, dimensions: 
   return [goal.description, what, by ? `by ${day(by)}` : goal.day !== undefined && `by day ${goal.day}`].filter(Boolean).join(" · ");
 }
 
-/** Every version that was saved. Going back to one saves it as the newest. */
+const DIFF = { "+": "text-accent", "-": "text-error", " ": "text-muted" };
+/** Every version that was saved, newest first, with what each one changed. Going back to one saves it as the newest. */
 function Versions({ stored, save, busy, run }: Pick<Props, "busy" | "run"> & { stored: StoredPlan; save: Save }) {
   const { plan, revision } = stored;
-  const [all, setAll] = useState<{ revision: number; versions: PlanVersion[] } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState<PlanVersion[]>([]);
   const [shown, setShown] = useState<number | null>(null);
-  const load = () => void run("Loading", async () => setAll({ revision, versions: await api.planVersions(plan.plan) }));
+  useEffect(() => {
+    if (open) void run("Loading", async () => setAll(await api.planVersions(plan.plan)));
+  }, [open, revision]);
   const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  if (revision === 1) return null;
   return (
-    <details onToggle={(e) => { if (e.currentTarget.open) load(); else setAll(null); }}>
-      <summary>Earlier versions</summary>
-      {all && all.revision !== revision && <button className={quiet} onClick={load}>Show the latest</button>}
-      {all && <ul className="mt-2 grid gap-2">{all.versions.slice(0, -1).reverse().map((v) => (
-        <li key={v.revision} className="grid gap-2">
-          <div className="flex items-center justify-between gap-3"><button className={cx(quiet, "px-0")} aria-expanded={shown === v.revision} onClick={() => setShown(shown === v.revision ? null : v.revision)}>{when(v.at)}</button>
-            <button disabled={!!busy} aria-label={`Go back to ${when(v.at)}`} onClick={() => void save(stored, `${title(plan.plan)} is as it was on ${when(v.at)}.`, () => v.plan)}>Go back to this</button></div>
-          {shown === v.revision && <pre className="overflow-x-auto bg-panel p-3 text-sm">{toYaml(v.plan)}</pre>}
-        </li>
-      ))}</ul>}
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>History</summary>
+      <ol className="mt-2" aria-label={`History of ${title(plan.plan)}`}>{all.map((v, i) => {
+        const before = all[i - 1];
+        const message = v.message ?? (before ? summaryOf(before.plan, v.plan) : "Plan added");
+        const latest = i === all.length - 1;
+        return (
+          <li key={v.revision} className="relative pb-3 pl-6 before:absolute before:top-3 before:bottom-[-0.75rem] before:left-[5px] before:w-px before:bg-line last:before:hidden">
+            <span className={cx("absolute top-1.5 left-0 size-[11px] rounded-full border-2 border-accent", latest ? "bg-accent" : "bg-background")} aria-hidden="true" />
+            <button className="block w-full border-transparent bg-transparent p-0 text-left" aria-expanded={shown === v.revision} onClick={() => setShown(shown === v.revision ? null : v.revision)}>
+              <span className="block wrap-anywhere">{message}</span>
+              <span className={cx(hint, "flex items-center gap-2")}><span className="font-mono text-accent">#{v.revision}</span>{when(v.at)}{latest && <span className={tag}>now</span>}</span>
+            </button>
+            {shown === v.revision && (
+              <div className="mt-2 grid grid-cols-1 gap-2">
+                <pre className="overflow-x-auto bg-panel p-3 text-xs">{before ? diffLines(toYaml(before.plan), toYaml(v.plan)).map(({ kind, text }, j) => (
+                  <span key={j} className={cx("block", kind ? DIFF[kind] : "text-muted")}>{kind ? `${kind} ${text}` : "…"}</span>
+                )) : toYaml(v.plan)}</pre>
+                {!latest && <button className="justify-self-start" disabled={!!busy} onClick={() => void save(stored, `${title(plan.plan)} is as it was in #${v.revision}.`, () => v.plan, `Back to #${v.revision}: ${message}`)}>Go back to this</button>}
+              </div>
+            )}
+          </li>
+        );
+      }).reverse()}</ol>
     </details>
   );
 }
@@ -445,7 +463,7 @@ function PlanCard({ stored, save, onEdit, onDelete, busy, run, overview, definit
           <div className="mt-2 grid gap-2">
             <textarea className="font-mono text-sm" rows={16} spellCheck={false} aria-label={`${title(plan.plan)} as text`} value={text} onChange={(e) => setText(e.target.value)} />
             {wrong && <p className={error} role="alert">{wrong}</p>}
-            <div className="flex gap-2"><button disabled={!!busy || text === toYaml(plan)} onClick={() => void api.readPlan(text).then((next) => save(stored, "The plan is changed.", () => next).then(() => setWrong("")), (e: Error) => setWrong(e.message))}>Save text</button>
+            <div className="flex gap-2"><button disabled={!!busy || text === toYaml(plan)} onClick={() => void api.readPlan(text).then((next) => save(stored, "The plan is changed.", () => next, summaryOf(plan, next)).then(() => setWrong("")), (e: Error) => setWrong(e.message))}>Save text</button>
               <button onClick={() => void navigator.clipboard?.writeText(text)}>Copy</button></div>
           </div>
         )}

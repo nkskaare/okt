@@ -389,3 +389,18 @@ export function changesBetween(before: Plan, after: Plan, today: string, days = 
   }
   return changes.sort((a, b) => ((a.date ?? "9") < (b.date ?? "9") ? -1 : 1));
 }
+
+/** What a saved change did, for when nobody said. */
+export function summaryOf(before: Plan, after: Plan): string {
+  const name = (s: PlanSession) => s.id.replaceAll("_", " ");
+  const [old, now] = [sessionsOf(before), sessionsOf(after)];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const list = (what: string, sessions: PlanSession[]) => (sessions.length > 3 ? `${what} ${sessions.length} sessions` : sessions.length ? `${what} ${sessions.map(name).join(", ")}` : "");
+  const parts = [
+    list("added", now.filter((s) => !old.some((o) => o.id === s.id))),
+    list("removed", old.filter((o) => !now.some((s) => s.id === o.id))),
+    list("changed", now.filter((s) => old.some((o) => o.id === s.id && !same(o, s)))),
+    ...(["start", "end", "description", "goals", "blocks"] as const).map((k) => (same(before[k], after[k]) ? "" : `changed the ${k}`)),
+  ].filter(Boolean).join(", ");
+  return parts ? parts[0]!.toUpperCase() + parts.slice(1) : "Saved without changes to the sessions";
+}

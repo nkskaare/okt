@@ -22,6 +22,8 @@ export interface PlanVersion {
   revision: number;
   /** When it was saved, in UTC. */
   at: string;
+  /** What was done, in a few words. */
+  message?: string;
   plan: Plan;
 }
 /** Found by the ID in the plan. Unlike a log, it may change at any time, but every version is kept. */

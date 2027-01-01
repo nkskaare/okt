@@ -162,11 +162,11 @@ export class MongoStore implements DiaryStore {
       return null;
     }
   }
-  async replacePlan(revision: number, plan: Plan, at: string) {
+  async replacePlan(revision: number, plan: Plan, at: string, message?: string) {
     // In one step, so no version can be lost.
     const doc = await this.planDocs.findOneAndUpdate({ _id: plan.plan, revision }, [{ $set: {
-      versions: { $concatArrays: ["$versions", [{ revision: "$revision", at: "$at", plan: "$plan" }]] },
-      revision: revision + 1, at, plan: { $literal: plan },
+      versions: { $concatArrays: ["$versions", [{ revision: "$revision", at: "$at", message: "$message", plan: "$plan" }]] },
+      revision: revision + 1, at, plan: { $literal: plan }, message: message === undefined ? "$$REMOVE" : { $literal: message },
     } }], { returnDocument: "after" });
     if (!doc) return null;
     const { _id, ...stored } = doc;

@@ -98,8 +98,8 @@ describe.each(stores)("%s", (_name, open) => {
     const one = { revision: 1, at: first, plan };
     expect(await store.addPlan(plan, first)).toEqual({ ...one, versions: [] });
     expect(await store.addPlan({ ...plan, start: "2026-12-28" }, second)).toBeNull();
-    const two = { revision: 2, at: second, plan: { ...plan, start: "2026-12-28" } };
-    expect(await store.replacePlan(1, two.plan, second)).toEqual({ ...two, versions: [one] });
+    const two = { revision: 2, at: second, message: "$at", plan: { ...plan, start: "2026-12-28" } };
+    expect(await store.replacePlan(1, two.plan, second, "$at")).toEqual({ ...two, versions: [one] });
     expect(await store.replacePlan(1, plan, third)).toBeNull();
     // What is gone from the plan is gone, and nothing in it is read as a command.
     expect(await store.replacePlan(2, plan, third)).toEqual({ revision: 3, at: third, plan, versions: [one, two] });

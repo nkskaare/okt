@@ -88,8 +88,8 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   app.post("/api/plans/read", async (c) => c.json(await diary.readPlan(z.object({ yaml: z.string().max(1_000_000) }).parse(await c.req.json()).yaml)));
   app.post("/api/plans", async (c) => c.json(await diary.addPlan(z.object({ plan }).parse(await c.req.json()).plan), 201));
   app.put("/api/plans/:id", async (c) => {
-    const body = z.object({ plan, revision }).parse(await c.req.json());
-    return c.json(await diary.replacePlan(c.req.param("id"), body.revision, body.plan));
+    const body = z.object({ plan, revision, message: z.string().trim().min(1).max(500).optional() }).parse(await c.req.json());
+    return c.json(await diary.replacePlan(c.req.param("id"), body.revision, body.plan, body.message));
   });
   app.get("/api/plans/:id/versions", async (c) => c.json(await diary.planVersions(c.req.param("id"))));
   app.delete("/api/plans/:id", async (c) => {

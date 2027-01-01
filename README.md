@@ -109,7 +109,7 @@ Plans may overlap, such as one for climbing and one for running. The week shows 
 
 Goals and blocks from a plan file are kept and shown, but are so far only changed in the text. Each block is a plan of its own, and the app asks when to start it once the one before is over.
 
-Every change edits the plan document itself, which you find under **The document**. Every version is kept until you delete the plan, and you can go back to one under **Earlier versions**. Days that are over show what the plan said on that day, so a change never alters what you planned before it. For a plan with a new goal, end the old one and make a new.
+Every change edits the plan document itself, which you find under **The document**. Every version is kept until you delete the plan, and **History** lists them like a git log: what was done, when, and the lines that changed. You can go back to any of them, which adds a new version on top. Days that are over show what the plan said on that day, so a change never alters what you planned before it. For a plan with a new goal, end the old one and make a new.
 
 When a session that repeats is skipped once, the date goes in its `except`. When it is moved once, the new day is a session of its own with a `date`. **Going away?** skips a period in all your plans, and you can see and remove skipped dates under **Edit plan**. A session you simply missed changes nothing: the plan stays as it was, so it can be compared with what you did. If you move a missed session to another day, it is planned again there, and the missed one stays.
 

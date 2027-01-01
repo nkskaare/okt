@@ -20,7 +20,9 @@ export interface Open extends Draft {
 export async function interpret(open: Open | null, text: string): Promise<Open> {
   const said: Line[] = [...(open?.said ?? []), ...(open?.questions ?? []).map((q) => ({ from: "app" as const, text: q })), { from: "user" as const, text }];
   const draft = await api.interpret(said, open?.session, open?.stored?.logId);
-  return { ...draft, bodyMass: draft.bodyMass ?? open?.bodyMass, aliases: [...(open?.aliases ?? []).filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases], said, stored: open?.stored };
+  // What was not answered is still open.
+  const questions = draft.unanswered ? [...(open?.questions ?? []), ...draft.questions] : draft.questions;
+  return { ...draft, questions, bodyMass: draft.bodyMass ?? open?.bodyMass, aliases: [...(open?.aliases ?? []).filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases], said, stored: open?.stored };
 }
 export async function addFile(open: Open | null, file: File): Promise<Open> {
   const draft = await api.addRecording(file, open?.session, open?.stored?.logId);

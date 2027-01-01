@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Keyboard, MapPin, MapPinOff, MessageSquareText, Mic, Minus, Pause, Pencil, Play, Plus, Route, Square, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
+import { ArrowUp, Check, Keyboard, ListTodo, MapPin, MapPinOff, MessageSquareText, Mic, Minus, Pause, Pencil, Play, Plus, Route, Square, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import type { Dimensions, Entry, ExerciseEntry, PerformedSet, Session, Value } from "../src/core/types.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import { addAgain, isBlank, lastEnd, sinceLast } from "../src/core/sets.ts";
@@ -9,6 +9,8 @@ import { toGpx } from "../src/core/track.ts";
 import { Offline, reachable, timeZone, type Overview } from "./api.ts";
 import { AddExercise, replaceAt, ValueInput, withKey } from "./Editor.tsx";
 import { activeMs, type LiveSession, type Location } from "./live.ts";
+import { Queue } from "./Queue.tsx";
+import { isAsking } from "./thread.ts";
 import type { Run } from "./Logs.tsx";
 import { useKept } from "./kept.ts";
 import { Meter, MessageBox } from "./MessageBox.tsx";
@@ -122,7 +124,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
 }) {
   const { change, track, send } = recording;
   const live = recording.live!;
-  const { session, messages, questions } = live;
+  const { session, messages } = live;
   const { dimensions } = overview;
   const speech = overview.transcriber !== null && canListen();
   const now = useNow(!live.pausedAt);
@@ -137,7 +139,14 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
   const entry = selected && all.find((e) => e.path.join() === selected.path.join())?.entry;
   const set = selected && entry?.sets[selected.set];
   const about = selected && set ? `${title(entry.exercise)}, set ${selected.set + 1}, ${words(selected.field)}` : undefined;
-  const voice = useVoice((audio, startedAt) => { setVoiceError(""); send(audio, about, startedAt); setSelected(null); }, setVoiceError);
+  const [queue, setQueue] = useState(false);
+  const [answering, setAnswering] = useState("");
+  const asking = messages.filter(isAsking);
+  const waiting = messages.filter((m) => m.status === "waiting").length;
+  /** The message whose question is on screen. What is said next may be the answer. */
+  const prompt = asking.find((m) => m.id === answering) ?? (waiting ? undefined : asking.findLast((m) => m.question === "open"));
+  const say = (what: string | Blob, at?: number) => { send(what, { about, replyTo: about ? undefined : prompt?.id, at }); setSelected(null); setAnswering(""); };
+  const voice = useVoice((audio, startedAt) => { setVoiceError(""); say(audio, startedAt); }, setVoiceError);
   const sets = all.reduce((n, e) => n + e.entry.sets.length, 0);
   useEffect(() => void bottom.current?.scrollIntoView({ block: "end" }), [sets]);
 
@@ -150,20 +159,24 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
 
   const last = messages.at(-1);
   const latest = Math.max(last?.at ?? 0, lastEnd(all.flatMap((e) => e.entry.sets)) ?? 0);
-  const waiting = messages.filter((m) => m.status === "waiting").length;
   const failed = messages.find((m) => m.status === "failed");
+  const unread = messages.filter((m) => m.status !== "done");
+  const passed = asking.filter((m) => m !== prompt);
+  const more = [unread.length > 0 && `${unread.length} unread ${unread.length === 1 ? "message" : "messages"}`, passed.length > 0 && `${passed.length} unanswered ${passed.length === 1 ? "question" : "questions"}`].filter(Boolean).join(", ");
+  // An emptied list is closed, and does not open again with the next message.
+  if (queue && !more) setQueue(false);
+  const listing = queue && more !== "" && !selected && !voice.levels;
   const { distance, moving } = track;
   const lost = live.location === "route" ? activeMs(live, now) / 1000 - moving : 0;
 
-  const unread = messages.filter((m) => m.status !== "done");
   /** What is not read yet comes along as words, to add by hand. */
   const finish = (withRoute: boolean) => run("Finishing", async () => {
     const end = live.pausedAt ?? Date.now();
     let done: Open = {
       session: { ...session, duration: Math.round((end - live.startedAt) / 1000) },
-      bodyMass: live.bodyMass, questions, aliases: live.aliases, unsaid: live.unsaid, problems: [], said: messages.filter((m) => m.text).map((m) => ({ from: "user", text: m.text })),
+      bodyMass: live.bodyMass, questions: asking.flatMap((m) => m.asked!.map((q) => `“${m.text}”: ${q}`)), aliases: live.aliases, unsaid: live.unsaid, problems: [], said: messages.filter((m) => m.text).map((m) => ({ from: "user", text: m.text })),
     };
-    if (unread.length) done.questions = [...questions, ...unread.map((m) => (m.text ? `This was not read: “${m.text}” Send it again below, or add it by hand.` : "A voice message was not written down. What did it say?"))];
+    if (unread.length) done.questions = [...done.questions, ...unread.map((m) => (m.text ? `This was not read: “${m.text}” Send it again below, or add it by hand.` : "A voice message was not written down. What did it say?"))];
     if (withRoute && live.location === "route" && track.segments.flat().length > 1) {
       try {
         // Sending to a sleeping computer hangs instead of failing.
@@ -270,9 +283,10 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
             onChange={setValue} onUndo={() => setValue(selected.original)} onClose={() => setSelected(null)}
             onDelete={() => { setSets(selected.path, (s) => replaceAt(s, selected.set, null)); setSelected(null); }} />
         )}
-        {!selected && !voice.levels && (
+        {listing && <Queue recording={recording} unread={unread} asking={passed} onAnswer={(id) => { setAnswering(id); setQueue(false); }} onClose={() => setQueue(false)} />}
+        {!selected && !voice.levels && !listing && (
           <div aria-live="polite" className="empty:hidden">
-            {last && <p className="text-xl leading-[1.6rem] font-medium wrap-anywhere">{last.text ? `“${last.text}”` : recording.offline ? "Voice message" : last.status === "failed" ? "" : "Writing it down…"}</p>}
+            {last && !answering && <p className="text-xl leading-[1.6rem] font-medium wrap-anywhere">{last.text ? `“${last.text}”` : recording.offline ? "Voice message" : last.status === "failed" ? "" : "Writing it down…"}</p>}
             {live.finished && <p className="font-semibold">The session is finished.</p>}
             {recording.offline && (
               <div className="flex items-center justify-between gap-4">
@@ -286,13 +300,19 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
               <div className="flex flex-wrap gap-2"><p className={cx(error, "basis-full")} role="alert">{failed !== last && failed.text ? `“${failed.text}”: ` : ""}{failed.error}</p>
                 <button onClick={() => recording.retry(failed.id)}>Try again</button><button onClick={() => recording.drop(failed.id)}>Drop message</button></div>
             )}
-            {!waiting && questions.map((q) => <p className={cx(question, "text-lg")} key={q}>{q}</p>)}
+            {prompt && (
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">{prompt !== last && <p className={cx(hint, "wrap-anywhere")}>“{prompt.text}”</p>}{prompt.asked!.map((q) => <p className={cx(question, "text-lg")} key={q}>{q}</p>)}</div>
+                <button className={cx(quiet, "shrink-0")} onClick={() => { recording.settle(prompt.id); setAnswering(""); }}>Skip</button>
+              </div>
+            )}
             {!waiting && live.unsaid.length > 0 && <p className={notice}>Not in your words, so check: {live.unsaid.join(", ")}</p>}
+            {more && (!waiting || recording.offline || waiting > 1 || failed) && <button className={cx(quiet, "flex items-center gap-1 pl-0")} onClick={() => setQueue(true)}><ListTodo size={18} aria-hidden="true" />{more}</button>}
           </div>
         )}
         {voiceError && <p className={error} role="alert">{voiceError}</p>}
 
-        {overview.model && !live.finished && (voice.levels ? (
+        {overview.model && !live.finished && !listing && (voice.levels ? (
           <>
             <Meter levels={voice.levels} />
             <div className="grid min-h-20 grid-cols-[1fr_auto_1fr] place-items-center">
@@ -301,15 +321,15 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
             </div>
           </>
         ) : typing || !speech ? (
-          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { send(text.trim(), about); setText(""); setSelected(null); setTyping(false); } }}>
+          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { say(text.trim()); setText(""); setTyping(false); } }}>
             {speech && <IconButton icon={Mic} label="Speak instead" onClick={() => setTyping(false)} />}
-            <input className="min-w-0" aria-label="Message" autoFocus={typing} enterKeyHint="send" placeholder={questions.length ? "Answer here" : "Squats, 5 at 80 kilos"} value={text} onChange={(e) => setText(e.target.value)} />
+            <input className="min-w-0" aria-label="Message" autoFocus={typing} enterKeyHint="send" placeholder={prompt ? "Answer here" : "Squats, 5 at 80 kilos"} value={text} onChange={(e) => setText(e.target.value)} />
             <IconButton icon={ArrowUp} label="Send" type="submit" look="primary" disabled={!text.trim()} />
           </form>
         ) : (
           <div className="grid min-h-20 grid-cols-[1fr_auto_1fr] place-items-center">
             <IconButton icon={Keyboard} label="Type" onClick={() => setTyping(true)} />
-            <IconButton icon={Mic} size={32} label={selected ? "Say the right value" : questions.length && !waiting ? "Answer" : "Speak"} look="primary" shape="large" onClick={() => void voice.start()} />
+            <IconButton icon={Mic} size={32} label={selected ? "Say the right value" : prompt ? "Answer" : "Speak"} look="primary" shape="large" onClick={() => void voice.start()} />
             {!selected && live.before && last?.status === "done" && <IconButton icon={Undo2} label="Undo message" onClick={recording.undo} />}
           </div>
         ))}

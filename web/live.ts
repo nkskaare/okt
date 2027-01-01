@@ -6,6 +6,7 @@ import { measure, metresBetween, type Point } from "../src/core/track.ts";
 import { api, Offline, reachable, timeZone, whileReachable } from "./api.ts";
 import { useLookForServer } from "./contact.ts";
 import { useKept } from "./kept.ts";
+import { threadBefore } from "./thread.ts";
 import { dropSound, dropSounds, keepSound, keptSound } from "./sounds.ts";
 
 /** A voice or text message sent into the session. */
@@ -19,6 +20,12 @@ export interface Message {
   about?: string;
   status: "waiting" | "failed" | "done";
   error?: string;
+  /** The message whose question was on screen when this was sent, so it may be the answer. */
+  replyTo?: string;
+  /** What it made the AI ask. */
+  asked?: string[];
+  /** An open question is shown. Once something else is said it waits for "later". */
+  question?: "open" | "later" | "settled";
 }
 export type Location = "off" | "place" | "route";
 
@@ -34,11 +41,10 @@ export interface Live {
   session: Session;
   bodyMass?: number;
   aliases: Alias[];
-  questions: string[];
   unsaid: string[];
   messages: Message[];
-  /** The session before the last message. */
-  before: Pick<Live, "session" | "bodyMass"> | null;
+  /** How it was before the last message. */
+  before: Pick<Live, "session" | "bodyMass" | "messages"> | null;
 }
 interface KnownPlace {
   name: string;
@@ -75,40 +81,53 @@ export function useLive() {
     const message = live?.messages.find((m) => m.status !== "done");
     if (!live || offline || message?.status !== "waiting" || working.current) return;
     working.current = true;
+    /** As it is now: it may be edited or dropped while it is read. */
+    const current = () => (stillOn() ? latest.current!.messages.find((m) => m.id === message.id) : undefined);
     const stillOn = () => latest.current?.startedAt === live.startedAt;
+    let { text } = message;
     void (async () => {
       if (!(await reachable())) throw new Offline();
-      let { text } = message;
       if (!text) {
         const said = audio.current.get(message.id) ?? await keptSound(message.id).catch(() => null);
         if (!said) throw new Error("The sound was lost when the page closed. Say it again.");
         text = (await whileReachable(api.transcribe(said))).text.trim();
-        if (!text) throw new Error("Nothing was heard. Say it again.");
-        changeMessage(message.id, { text });
+        const now = current();
+        if (!now) return;
+        if (now.text) text = now.text;
+        else if (!text) throw new Error("Nothing was heard. Say it again.");
+        else changeMessage(message.id, { text });
         audio.current.delete(message.id);
         void dropSound(message.id).catch(() => {});
       }
       // Reading takes a while. If a number was corrected by hand meanwhile, read it again with that in place.
       for (;;) {
-        if (!stillOn()) return;
-        const { session, bodyMass, questions } = latest.current!;
-        const asked = [...questions, ...(message.about ? [`This is selected on screen: ${message.about}`] : [])];
-        const draft = await whileReachable(api.interpret([...asked.map((q) => ({ from: "app" as const, text: q })), { from: "user", text }], session));
-        if (!stillOn()) return;
-        if (latest.current!.session !== session) continue;
+        const now = current();
+        if (!now) return;
+        text = now.text;
+        const { session, bodyMass, messages } = latest.current!;
+        const draft = await whileReachable(api.interpret([
+          ...threadBefore(now, messages), ...(message.about ? [{ from: "app" as const, text: `This is selected on screen: ${message.about}` }] : []), { from: "user", text },
+        ], session));
+        if (!current()) return;
+        if (latest.current!.session !== session || current()!.text !== text) continue;
         if (draft.problems.length) throw new Error(draft.problems.map((p) => p.message).join(" "));
         change((now) => ({
+          // An answer settles the question it was for. Other questions wait until the person wants them.
+          messages: now.messages.map((m): Message => (
+            m.id === message.id ? { ...m, status: "done", ...(draft.questions.length && { asked: draft.questions, question: "open" }) }
+              : m.id === message.replyTo && !draft.unanswered ? { ...m, question: "settled" }
+                : m.question === "open" ? { ...m, question: "later" } : m)),
           session: stampEnd(session, draft.session, instantIn(new Date(message.at), timeZone)), bodyMass: draft.bodyMass ?? bodyMass,
-          before: { session, bodyMass }, questions: draft.questions, unsaid: draft.unsaid,
+          before: { session, bodyMass, messages: now.messages.filter((m) => m.id !== message.id) }, unsaid: draft.unsaid,
           aliases: [...now.aliases.filter((a) => !draft.aliases.some((b) => b.name === a.name)), ...draft.aliases],
         }));
-        changeMessage(message.id, { status: "done" });
         return;
       }
     })().catch((e: Error) => {
       // Without contact the message just waits. It is sent when the server is back.
       if (e instanceof Offline) setOffline(true);
-      else if (stillOn()) changeMessage(message.id, { status: "failed", error: e.message });
+      // If it was written again meanwhile, that is read instead.
+      else if (current()?.text === text) changeMessage(message.id, { status: "failed", error: e.message });
     })
       .finally(() => {
         working.current = false;
@@ -116,15 +135,17 @@ export function useLive() {
       });
   }, [live, turn, offline, latest, change, changeMessage]);
 
-  const send = useCallback((what: string | Blob, about?: string, at = Date.now()) => {
+  const send = useCallback((what: string | Blob, { about, replyTo, at = Date.now() }: { about?: string; replyTo?: string; at?: number } = {}) => {
     const id = crypto.randomUUID?.() ?? String(Date.now() + Math.random());
     if (typeof what !== "string") {
       audio.current.set(id, what);
       // Without room for it, the sound is still in memory while the page is open.
       void keepSound(id, what).catch(() => {});
     }
-    change((now) => ({ messages: [...now.messages, { id, at, text: typeof what === "string" ? what : "", about, status: "waiting" }] }));
+    change((now) => ({ messages: [...now.messages, { id, at, text: typeof what === "string" ? what : "", about, replyTo, status: "waiting" }] }));
   }, [change]);
+
+  const soundOf = useCallback(async (id: string) => audio.current.get(id) ?? await keptSound(id).catch(() => null), []);
 
   return {
     live, change, track, send, offline,
@@ -135,18 +156,27 @@ export function useLive() {
       const now = Date.now();
       track.clear();
       update({
-        startedAt: now, pausedAt: null, paused: 0, location, aliases: [], questions: [], unsaid: [], messages: [], before: null,
+        startedAt: now, pausedAt: null, paused: 0, location, aliases: [], unsaid: [], messages: [], before: null,
         session: { id: "draft", start: instantIn(new Date(now), timeZone), ...(sport && { sport }) },
       });
     },
     pause: () => change((now) => (now.pausedAt ? {} : { pausedAt: Date.now() })),
     resume: () => change((now) => (now.pausedAt ? { pausedAt: null, finished: false, paused: now.paused + Date.now() - now.pausedAt } : {})),
     retry: (id: string) => changeMessage(id, { status: "waiting", error: undefined }),
+    /** Write an unread message again. It keeps its time and place in the line. */
+    rewrite: (id: string, text: string) => {
+      change((now) => ({ messages: now.messages.map((m) => (m.id === id && m.status !== "done" ? { ...m, text, status: "waiting", error: undefined } : m)) }));
+      audio.current.delete(id);
+      void dropSound(id).catch(() => {});
+    },
+    soundOf,
+    /** No answer is wanted any more. */
+    settle: (id: string) => changeMessage(id, { question: "settled" }),
     drop: (id: string) => {
       change((now) => ({ messages: now.messages.filter((m) => m.id !== id) }));
       void dropSound(id).catch(() => {});
     },
-    undo: () => change((now) => (now.before ? { session: now.before.session, bodyMass: now.before.bodyMass, before: null, questions: [], unsaid: [], messages: now.messages.slice(0, -1) } : {})),
+    undo: () => change((now) => (now.before ? { session: now.before.session, bodyMass: now.before.bodyMass, before: null, unsaid: [], messages: now.before.messages ?? now.messages.slice(0, -1) } : {})),
     /** Remember where a place is, so it is filled in next time. */
     end: () => {
       const { place } = latest.current?.session ?? {};

@@ -12,7 +12,7 @@ Status: early prototype.
 
 1. Write your sport and press the record button. The session keeps the time, and the place or the route if you want.
 2. Tap the microphone to send voice messages along the way, such as "squats, five at eighty" and then "same again". Typing works too.
-3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Plain repeats such as "same again" are handled without it, and **Add again** repeats a set with one tap, also without a connection. Tap a number to correct it. Afterwards you get a summary to check, with a pencil on each exercise.
+3. An AI turns each message into sets, and asks about anything vague, such as "a handful". Plain repeats such as "same again" are handled without it, and **Add again** repeats a set with one tap, also without a connection. Tap a number to correct it. A question stays with the message it was about: say something else and it waits under **Messages**, where you can answer or skip it. Messages not read yet can be edited or dropped there too. Afterwards you get a summary to check, with a pencil on each exercise.
 4. Pause, then finish. Everything is shown for a last check. Numbers that were not in your words are pointed out.
 5. The server validates it with the spec's own validator and stores it. No AI is involved in this step.
 6. **Export for an AI** gives one file with your logs, the definitions they use and how to read them.

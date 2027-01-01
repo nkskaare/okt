@@ -173,7 +173,7 @@ To use it as an app on an iPhone:
 2. Open the `https://` address in Safari.
 3. Tap **Share**, then **Add to Home Screen**.
 
-Deleting the app also deletes a session that is not saved. iOS may ask for the microphone each time the app is opened, and keeps the screen on for a route only from iOS 18.4. When you have updated the server, **Record** offers the new version.
+Deleting the app also deletes a session that is not saved. Updates need no new installation, except for a new icon, which iOS only takes when you add the app again. iOS may ask for the microphone each time the app is opened, and keeps the screen on for a route only from iOS 18.4. When you have updated the server, **Record** offers the new version.
 
 ### Analytics
 

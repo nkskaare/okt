@@ -2,86 +2,179 @@ import { expect, test } from "vitest";
 import { createApp } from "../src/http.ts";
 import { ChangeAnswer, type PlanAnswer } from "../src/core/draft-plan.ts";
 import { addPlanned, asDone, progress } from "../src/core/planned.ts";
-import { addSession, agenda, asId, changesBetween, changeSession, lastDate, moveSession, nextInTurn, occurrences, removeSession, shiftPlan, skipSession, writtenOut } from "../src/core/plans.ts";
+import { addSession, agenda, asId, changesBetween, changeSession, clashes, endPlan, lastDate, moveSession, nextInTurn, occurrences, removeSession, sessionsOf, shiftPlan, skipSession, waiting } from "../src/core/plans.ts";
+import { withOwnSchedules } from "../src/core/renamed.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget } from "../src/core/targets.ts";
 import type { Plan, PlanSession, Session } from "../src/core/types.ts";
 import { toYaml } from "../src/core/yaml.ts";
 import { answer, entry, say, setup, spec, ZONE } from "./helpers.ts";
 
 const TODAY = "2026-12-30"; // A Wednesday.
-const strength: PlanSession = { id: "strength", days: [1, 4], sport: "strength", entries: [
+const strength: PlanSession = { id: "strength", weekdays: ["monday", "thursday"], sport: "strength", entries: [
   { exercise: "core/back_squat", sets: [{ reps: 5, load: 100, rest: 180 }, { reps: 5, load: 100, rest: 180 }] },
   { group: [{ exercise: "core/pull_up", sets: [{ reps: { from: 6, to: 8 } }] }, { exercise: "core/push_up", sets: [{ reps: 15 }] }] },
 ] };
-const weekly: Plan = { plan: "winter_base", version: "0.1", packs: ["core@0.1", "running@0.1"], start: "2026-12-21", repeat_every: 7, sessions: [
+const weekly: Plan = { plan: "winter_base", version: "0.1", packs: ["core@0.1", "running@0.1"], start: "2026-12-21", sessions: [
   strength,
-  { id: "long_run", days: [7], sport: "running", duration: { from: 3600, to: 5400 } },
+  { id: "long_run", days: [7], every: 7, sport: "running", duration: { from: 3600, to: 5400 } },
 ] };
 const dates = (plan: Plan, from = "2026-12-28", to = "2027-01-10") => occurrences(plan, from, to).map((o) => `${o.date} ${o.session.id}`);
 const WEEKS = ["2026-12-28 strength", "2026-12-31 strength", "2027-01-03 long_run", "2027-01-04 strength", "2027-01-07 strength", "2027-01-10 long_run"];
 const valid = (plan: Plan) => expect(spec.validate(toYaml(plan), spec.packs)).toEqual([]);
 
-test("a plan gives sessions by date, and repeats", () => {
+/** A plan with one session that is done on these days. */
+const only = (schedule: Partial<PlanSession>, over: Partial<Plan> = {}) => ({ plan: "x", version: "0.1", packs: [], start: "2026-12-28", sessions: [{ id: "a", ...schedule }], ...over }) as Plan;
+const on = (plan: Plan, to = "2027-01-31") => occurrences(plan, "2026-12-01", to).map((o) => o.date.slice(5));
+
+test("each session has its own schedule", () => {
   expect(dates(weekly)).toEqual(WEEKS);
   expect(dates(weekly, "2026-12-01", "2026-12-21")).toEqual(["2026-12-21 strength"]);
-  const { repeat_every, ...once } = weekly;
-  expect(dates(once)).toEqual([]);
-  expect(lastDate(once)).toBe("2026-12-27");
-  expect(lastDate(weekly)).toBeNull();
-  valid(weekly);
+  const forms: [Partial<PlanSession>, string[]][] = [
+    [{ weekdays: ["friday"] }, ["01-01", "01-08", "01-15", "01-22", "01-29"]],
+    [{ days: [1, 4] }, ["12-28", "12-31"]],
+    [{ days: [3], every: 10 }, ["12-30", "01-09", "01-19", "01-29"]],
+    [{ days: [1, 4], every: 14 }, ["12-28", "12-31", "01-11", "01-14", "01-25", "01-28"]],
+    [{ date: "2027-01-10" }, ["01-10"]],
+    [{}, []],
+  ];
+  for (const [schedule, expected] of forms) {
+    valid(only(schedule));
+    expect(on(only(schedule))).toEqual(expected);
+  }
+  // Later weeks are found from any date.
+  expect(occurrences(only({ days: [3], every: 10 }), "2027-01-10", "2027-01-20").map((o) => o.date)).toEqual(["2027-01-19"]);
+  expect(on(only({ weekdays: ["friday"] }, { start: undefined }))).toEqual([]);
 });
 
-test("one session can move or go without the others, though the plan repeats", () => {
+test("a plan runs until its end, if it has one", () => {
+  expect(lastDate(weekly)).toBeNull();
+  for (const end of [14, "2027-01-10"]) {
+    const plan = only({ weekdays: ["friday"] }, { end });
+    valid(plan);
+    expect(lastDate(plan)).toBe("2027-01-10");
+    expect(on(plan)).toEqual(["01-01", "01-08"]);
+  }
+  const race = { ...weekly, sessions: [...sessionsOf(weekly), { id: "race", date: "2027-01-09" }] } as Plan;
+  const ended = endPlan(race, "2027-01-04");
+  valid(ended);
+  expect(dates(ended)).toEqual(WEEKS.slice(0, 4));
+  expect(sessionsOf(ended).map((s) => s.id)).toEqual(["strength", "long_run"]);
+  expect(() => endPlan(only({ date: "2027-01-09" }), "2027-01-04")).toThrow("Delete it");
+});
+
+test("moving the start moves days, but not weekdays and dates", () => {
+  const later = { start: "2026-12-29" };
+  expect(on(only({ days: [2], every: 7 }, later), "2027-01-07")).toEqual(["12-30", "01-06"]);
+  expect(on(only({ weekdays: ["friday"] }, later), "2027-01-07")).toEqual(["01-01"]);
+  expect(on(only({ date: "2027-01-05" }, later))).toEqual(["01-05"]);
+});
+
+test("one session can move or go without the others, though it repeats", () => {
   const moved = moveSession(weekly, "strength", "2026-12-31", "2027-01-01", false, TODAY);
   expect(dates(moved)).toEqual(WEEKS.with(1, "2027-01-01 strength"));
   // What was done before is as it was, and it goes on for a year.
   expect(dates(moved, "2026-12-21", "2026-12-27")).toEqual(dates(weekly, "2026-12-21", "2026-12-27"));
   expect(dates(moved, "2027-12-20", "2027-12-26")).toEqual(dates(weekly, "2027-12-20", "2027-12-26"));
-  expect(moved.repeat_every).toBeUndefined();
+  // Only that session is written out.
+  expect(sessionsOf(moved)[0]).not.toHaveProperty("weekdays");
+  expect(sessionsOf(moved)[1]).toEqual(sessionsOf(weekly)[1]);
   valid(moved);
   const skipped = skipSession(moved, "long_run", "2027-01-03", false, TODAY);
   expect(dates(skipped)).toEqual(WEEKS.with(1, "2027-01-01 strength").toSpliced(2, 1));
   valid(skipped);
+  // With an end, nothing is lost by it.
+  expect(sessionsOf(skipSession({ ...weekly, end: 21 }, "long_run", "2027-01-03", false, TODAY))[1]).toMatchObject({ days: [7, 21] });
+  expect(sessionsOf(moveSession(only({ date: "2027-01-05" }), "a", "2027-01-05", "2027-01-06", false, TODAY))[0]).toEqual({ id: "a", date: "2027-01-06" });
+
   expect(() => skipSession(weekly, "strength", "2026-12-30", false, TODAY)).toThrow("not planned");
   expect(() => moveSession(weekly, "strength", "2026-12-28", "2026-12-31", false, TODAY)).toThrow("already planned");
+  expect(() => moveSession(weekly, "strength", "2026-12-21", "2026-12-20", false, TODAY)).toThrow("too early");
+  expect(() => moveSession({ ...weekly, end: 14 }, "strength", "2026-12-31", "2027-01-04", false, TODAY)).toThrow("too late");
 });
 
-test("every week can change, and the plan still repeats", () => {
-  const moved = moveSession(weekly, "strength", "2026-12-31", "2027-01-01", true, TODAY);
-  expect(moved).toMatchObject({ repeat_every: 7, sessions: [{ days: [1, 5] }, {}] });
-  expect(skipSession(weekly, "strength", "2027-01-04", true, TODAY)).toMatchObject({ repeat_every: 7, sessions: [{ days: [4] }, {}] });
-  // Written out, it goes for that weekday from then on.
-  const open = writtenOut(weekly, TODAY);
-  expect(dates(moveSession(open, "strength", "2027-01-07", "2027-01-08", true, TODAY), "2026-12-28", "2027-01-17")).toEqual([
-    ...WEEKS.with(4, "2027-01-08 strength"), "2027-01-11 strength", "2027-01-15 strength", "2027-01-17 long_run"]);
+test("every time can change, and the session still repeats", () => {
+  const first = (plan: Plan) => sessionsOf(plan)[0];
+  expect(first(moveSession(weekly, "strength", "2026-12-31", "2027-01-01", true, TODAY))).toEqual({ ...strength, weekdays: ["monday", "friday"] });
+  expect(first(skipSession(weekly, "strength", "2027-01-04", true, TODAY))).toEqual({ ...strength, weekdays: ["thursday"] });
+  expect(() => moveSession(weekly, "strength", "2026-12-31", "2027-01-04", true, TODAY)).toThrow("already planned");
+  const often = only({ days: [1, 4], every: 7 });
+  expect(first(moveSession(often, "a", "2027-01-07", "2027-01-08", true, TODAY))).toEqual({ id: "a", days: [1, 5], every: 7 });
+  expect(first(moveSession(often, "a", "2027-01-04", "2027-01-03", true, TODAY))).toEqual({ id: "a", days: [4, 7], every: 7 });
+  expect(first(skipSession(often, "a", "2027-01-04", true, TODAY))).toEqual({ id: "a", days: [4], every: 7 });
+  // Listed one by one, it goes for that weekday from then on.
+  expect(first(moveSession(only({ days: [1, 8, 10, 15] }), "a", "2027-01-04", "2027-01-05", true, TODAY))).toEqual({ id: "a", days: [1, 9, 10, 16] });
 });
 
-test("the rest of the plan can be pushed back", () => {
-  const pushed = shiftPlan(weekly, "2026-12-31", "2027-01-07", TODAY);
-  expect(dates(pushed, "2026-12-28", "2027-01-14")).toEqual(["2026-12-28 strength", "2027-01-07 strength", "2027-01-10 long_run", "2027-01-11 strength", "2027-01-14 strength"]);
+test("the rest of the plan can be pushed back, but weekdays stay", () => {
+  const plan: Plan = { ...weekly, end: 84, goals: [{ id: "g", day: 42, exercise: "core/pull_up", target: { reps: { from: 10 } } }] };
+  valid(plan);
+  const pushed = shiftPlan(plan, "2026-12-31", "2027-01-07", TODAY);
   valid(pushed);
+  expect(dates(pushed, "2026-12-28", "2027-01-17")).toEqual(["2026-12-28 strength", "2027-01-07 strength", "2027-01-10 long_run", "2027-01-11 strength", "2027-01-14 strength", "2027-01-17 long_run"]);
+  expect(pushed).toMatchObject({ end: 91, goals: [{ day: 49 }] });
+  expect(occurrences(pushed, "2027-03-15", "2027-03-31").at(-1)!.date).toBe(lastDate(pushed));
   expect(shiftPlan(weekly, "2026-12-21", "2027-01-04", TODAY)).toEqual({ ...weekly, start: "2027-01-04" });
 });
 
 test("sessions can be added, changed and removed", () => {
   const bike: PlanSession = { id: "strength", sport: "cycling" };
-  const added = addSession(weekly, bike, "2027-01-02", false, TODAY);
+  const added = addSession(weekly, bike, "2027-01-02", false);
   expect(dates(added)).toEqual(WEEKS.toSpliced(2, 0, "2027-01-02 strength_2"));
+  // Once is a date, so nothing else has to change.
+  expect(sessionsOf(added)).toEqual([...sessionsOf(weekly), { id: "strength_2", sport: "cycling", date: "2027-01-02" }]);
   valid(added);
-  expect(addSession(weekly, bike, "2027-01-02", true, TODAY)).toMatchObject({ repeat_every: 7, sessions: [{}, {}, { id: "strength_2", days: [6] }] });
-  const before = addSession(weekly, bike, "2026-12-19", false, TODAY);
-  expect(before.start).toBe("2026-12-19");
-  expect(dates(before)).toEqual(WEEKS);
+  // Not in the weeks that are over.
+  expect(sessionsOf(addSession(weekly, bike, "2027-01-02", true))[2]).toMatchObject({ days: [13], every: 7 });
+  expect(sessionsOf(addSession(weekly, bike, "2026-12-26", true))[2]).toMatchObject({ weekdays: ["saturday"] });
+  expect(() => addSession(weekly, bike, "2026-12-19", false)).toThrow("too early");
 
   const light = { ...strength, notes: "Light today" };
-  expect(changeSession(weekly, light, null, TODAY).sessions[0]).toEqual(light);
+  expect(sessionsOf(changeSession(weekly, light, null, TODAY))[0]).toEqual(light);
   const once = changeSession(weekly, light, "2026-12-31", TODAY);
   expect(dates(once)).toEqual(WEEKS.with(1, "2026-12-31 strength_2"));
-  expect(once.sessions.map((s) => s.notes)).toEqual([undefined, undefined, "Light today"]);
+  expect(sessionsOf(once).map((s) => s.notes)).toEqual([undefined, undefined, "Light today"]);
   valid(once);
 
   expect(removeSession(weekly, "strength").sessions).toHaveLength(1);
   expect(() => removeSession(removeSession(weekly, "strength"), "long_run")).toThrow("last session");
+});
+
+test("hard sessions in a row are found across plans", () => {
+  const climbing = only({ weekdays: ["tuesday"], effort: 5 });
+  const running = only({ days: [1, 3, 9], effort: 4 }, { plan: "y" });
+  const found = (...plans: Plan[]) => clashes(plans, "2026-12-29", "2027-01-10").map(({ first, second }) => [first, second].map((o) => `${o.plan.plan} ${o.date.slice(5)}`).join(", "));
+  expect(found(climbing, running)).toEqual(["y 12-28, x 12-29", "x 12-29, y 12-30", "x 01-05, y 01-05"]);
+  expect(found(climbing)).toEqual([]);
+  // Nobody said how hard these are.
+  expect(found(climbing, only({ days: [3] }, { plan: "y" }))).toEqual([]);
+  expect(found({ ...climbing, end: 1 }, running)).toEqual([]);
+});
+
+test("a block waits until the one before it is over", () => {
+  const whole = { plan: "sub_40", version: "0.1", packs: [], start: "2026-12-01", blocks: ["base", "speed"] } as Plan;
+  valid(whole);
+  const block = (plan: string, over: Partial<Plan> = {}) => only({ weekdays: ["monday"] }, { plan, start: undefined, ...over });
+  const waits = (...plans: Plan[]) => waiting(plans, TODAY).map((p) => p.plan);
+  expect(waits({ ...whole, start: undefined }, block("base"), block("speed"))).toEqual(["sub_40"]);
+  expect(waits(whole, block("base"), block("speed"))).toEqual(["base"]);
+  expect(waits(whole, block("base", { start: "2026-12-01" }), block("speed"))).toEqual([]);
+  expect(waits(whole, block("base", { start: "2026-12-01", end: 20 }), block("speed"))).toEqual(["speed"]);
+  expect(occurrences(whole, "2026-12-01", "2027-02-01")).toEqual([]);
+  expect(() => addSession(whole, { id: "a" }, null, false)).toThrow("blocks");
+});
+
+test("plans from before sessions had their own schedule still work", async () => {
+  const old = { ...weekly, repeat_every: 7, sessions: [{ id: "strength", days: [1, 4] }, { id: "any" }] } as unknown as Plan;
+  const { diary, store } = setup();
+  await store.addPlan(old);
+  const [{ plan, revision }] = (await diary.overview()).plans as [{ plan: Plan; revision: number }];
+  expect(plan).toEqual({ ...weekly, sessions: [{ id: "strength", days: [1, 4], every: 7 }, { id: "any" }] });
+  expect(await diary.misfits()).toEqual([]);
+  await diary.replacePlan("winter_base", revision, plan);
+  expect((await store.plans())[0]!.plan).not.toHaveProperty("repeat_every");
+  expect(withOwnSchedules(weekly)).toBe(weekly);
+  // The spec rejects it now, so nobody can add a new one.
+  await expect(diary.addPlan({ ...old, plan: "new" })).rejects.toThrow("repeat_every");
 });
 
 test("changes are listed", () => {
@@ -93,16 +186,20 @@ test("changes are listed", () => {
 test("what was logged marks what is done, also a few days late", () => {
   const logged = [{ planned: "winter_base/strength", date: "2026-12-28", id: "a" }, { planned: "winter_base/long_run", date: "2027-01-04", id: "b" }, { planned: "other/strength", date: "2026-12-31", id: "c" }];
   expect(agenda([weekly], logged, "2026-12-28", "2027-01-03").map((i) => i.done?.id)).toEqual(["a", undefined, "b"]);
+  // Anywhere in the same week, such as after a session got another weekday.
+  expect(agenda([only({ weekdays: ["sunday"] })], [{ planned: "x/a", date: "2026-12-28", id: "a" }], "2026-12-28", "2027-01-10").map((i) => i.done?.id)).toEqual(["a", undefined]);
 });
 
 test("a plan without days is done in turn", () => {
   const turns: Plan = { plan: "abc", version: "0.1", packs: [], sessions: [{ id: "a" }, { id: "b" }, { id: "c" }] };
   valid(turns);
   const done = (id: string, date: string) => ({ planned: `abc/${id}`, date, id: "" });
-  expect(nextInTurn(turns, [])?.id).toBe("a");
-  expect(nextInTurn(turns, [done("b", "2026-12-29"), done("a", "2026-12-27")])?.id).toBe("c");
-  expect(nextInTurn(turns, [done("c", "2026-12-29")])?.id).toBe("a");
-  expect(nextInTurn(weekly, [])).toBeNull();
+  expect(nextInTurn(turns, [], TODAY)?.id).toBe("a");
+  expect(nextInTurn(turns, [done("b", "2026-12-29"), done("a", "2026-12-27")], TODAY)?.id).toBe("c");
+  expect(nextInTurn(turns, [done("c", "2026-12-29")], TODAY)?.id).toBe("a");
+  expect(nextInTurn(weekly, [], TODAY)).toBeNull();
+  expect(nextInTurn({ ...turns, start: "2027-01-04" }, [], TODAY)).toBeNull();
+  expect(nextInTurn({ ...turns, end: "2026-12-29" }, [], TODAY)).toBeNull();
 });
 
 test("targets are read and shown", () => {
@@ -149,27 +246,28 @@ test("a planned session is followed set by set, and only exact numbers are fille
 
 const none = { value: "", unit: "" };
 const contents = (over: Partial<PlanAnswer["sessions"][number]["contents"]>) => ({ name: "", sport: "", place: "", duration: none, effort: "", notes: "", entries: [], ...over });
-const planAnswer = (over: Partial<PlanAnswer>): PlanAnswer => ({ questions: [], name: "", description: "", start: "", repeat_every: "", sessions: [], ...over });
+const planAnswer = (over: Partial<PlanAnswer>): PlanAnswer => ({ questions: [], name: "", description: "", start: "", end: "", sessions: [], ...over });
+const planned = (schedule: Partial<PlanAnswer["sessions"][number]>, what: Parameters<typeof contents>[0]) => ({ weekdays: [], days: [], every: "", date: "", ...schedule, contents: contents(what) });
 const change = (over: Partial<ChangeAnswer["changes"][number]>) => ({ action: "move" as const, session: "", date: "", to: "", every: false, contents: [], ...over });
 const squats = { exercise: "core/back_squat", tags: [], superset: "", notes: "", sets: [{ times: "4", values: [{ field: "reps", value: "6-8", unit: "", scale: "" }, { field: "load", value: "175", unit: "lb", scale: "" }] }] };
 
 test("words become a plan, with ranges kept", async () => {
-  const { diary, prompts } = setup([planAnswer({ name: "Winter base", repeat_every: "7", sessions: [
-    { days: ["1", "4"], contents: contents({ name: "Strength", sport: "strength", entries: [squats] }) },
-    { days: ["7"], contents: contents({ name: "Long run", sport: "running", duration: { value: "60-90", unit: "min" }, effort: "easy" }) },
+  const { diary, prompts } = setup([planAnswer({ name: "Winter base", end: "70", sessions: [
+    planned({ weekdays: ["thursday", "monday"] }, { name: "Strength", sport: "strength", entries: [squats] }),
+    planned({ days: ["7"], every: "14" }, { name: "Long run", sport: "running", duration: { value: "60-90", unit: "min" }, effort: "easy" }),
   ] })]);
   const { plan, problems, unsaid } = await diary.interpretPlan(say("squats 4 sets of 6-8 at 175 pounds Monday and Thursday, easy long run Sunday, 60 to 90 minutes"), ZONE);
   expect(problems).toEqual([]);
   expect(unsaid).toEqual([]);
-  expect(plan).toMatchObject({ plan: "winter_base", repeat_every: 7, sessions: [{ id: "strength", days: [1, 4] }, { id: "long_run", days: [7], duration: { from: 3600, to: 5400 }, effort: 2 }] });
+  expect(plan).toMatchObject({ plan: "winter_base", end: 70, sessions: [{ id: "strength", weekdays: ["monday", "thursday"] }, { id: "long_run", days: [7], every: 14, duration: { from: 3600, to: 5400 }, effort: 2 }] });
   expect(plan.start).toBeUndefined();
-  const [squat] = plan.sessions[0]!.entries!;
+  const [squat] = sessionsOf(plan)[0]!.entries!;
   expect(squat).toMatchObject({ sets: Array(4).fill({ reps: { from: 6, to: 8 } }) });
   expect(prompts[0]!.system).toContain("Never use a midpoint");
 });
 
 test("numbers the AI came up with are pointed out", async () => {
-  const { diary } = setup([planAnswer({ name: "Plan", sessions: [{ days: [], contents: contents({ name: "Strength", entries: [squats] }) }] })]);
+  const { diary } = setup([planAnswer({ name: "Plan", sessions: [planned({}, { name: "Strength", entries: [squats] })] })]);
   expect((await diary.interpretPlan(say("make me a strength plan"), ZONE)).unsaid).toEqual(["back squat, sets: 4", "back squat, reps: 6-8", "back squat, load: 175 lb"]);
 });
 
@@ -186,7 +284,7 @@ test("a saved plan is changed only where the person said so", async () => {
   expect(prompts[0]!.user).toContain("2026-12-28 Monday: strength (done)\n2026-12-31 Thursday: strength");
   expect(problems).toEqual([]);
   expect(dates(plan)).toEqual(WEEKS.toSpliced(1, 1, "2027-01-01 strength", "2027-01-02 easy_ride"));
-  expect(plan.sessions[0]!.entries).toEqual(strength.entries);
+  expect(sessionsOf(plan)[0]!.entries).toEqual(strength.entries);
   // Only a draft.
   expect((await store.plans())[0]!.plan).toEqual(weekly);
 });
@@ -212,8 +310,8 @@ test("a session going on is read with its plan in mind", async () => {
 
 test("plans are validated, and changed only by the one who has the latest", async () => {
   const { diary } = setup();
-  await expect(diary.addPlan({ ...weekly, sessions: [{ id: "a", days: [9] }] })).rejects.toThrow("starts again after day 7");
-  await expect(diary.addPlan({ ...weekly, sessions: [{ id: "a", entries: [{ exercise: "core/nothing", sets: [{}] }] }] })).rejects.toThrow("core/nothing");
+  await expect(diary.addPlan({ ...weekly, sessions: [{ id: "a", days: [1, 8], every: 7 }] } as Plan)).rejects.toThrow("fall together");
+  await expect(diary.addPlan({ ...weekly, sessions: [{ id: "a", entries: [{ exercise: "core/nothing", sets: [{}] }] }] } as Plan)).rejects.toThrow("core/nothing");
   await diary.addPlan(weekly);
   await expect(diary.addPlan(weekly)).rejects.toThrow("already a plan");
   await expect(diary.replacePlan("winter_base", 1, { ...weekly, plan: "other" })).rejects.toThrow("must stay winter_base");
@@ -222,7 +320,7 @@ test("plans are validated, and changed only by the one who has the latest", asyn
   expect((await diary.overview()).plans).toMatchObject([{ revision: 2, plan: { description: "New" } }]);
   expect(await diary.export()).toContain('plan: "winter_base"');
   const { sessions, ...rest } = weekly;
-  expect(Object.keys((await diary.replacePlan("winter_base", 2, { sessions, ...rest })).plan)).toEqual(["plan", "version", "packs", "start", "repeat_every", "sessions"]);
+  expect(Object.keys((await diary.replacePlan("winter_base", 2, { sessions, end: 90, ...rest } as Plan)).plan)).toEqual(["plan", "version", "packs", "start", "end", "sessions"]);
   await diary.deletePlan("winter_base", 3);
   expect((await diary.overview()).plans).toEqual([]);
 });
@@ -240,4 +338,15 @@ test("a plan can be read as text, and saved over HTTP", async () => {
   expect((await send("DELETE", "/winter_base?revision=2")).status).toBe(204);
   for (const yaml of ["pack: x", "", "[", "- 1", "{plan: 5}"]) expect((await send("POST", "/read", { yaml })).status).toBe(422);
   expect((await send("POST", "/interpret", { said: say("hi"), timeZone: ZONE, saved: true })).status).toBe(404);
+});
+
+test("the AI sees the other plans, and can end one", async () => {
+  const { diary, prompts } = setup([{ questions: [], changes: [change({ action: "end", date: "2027-01-31" })] }]);
+  await diary.addPlan(weekly);
+  await diary.addPlan(only({ weekdays: ["friday"], effort: 4 }, { plan: "climbing" }));
+  const { plan, problems } = await diary.interpretPlan(say("stop at the end of January"), ZONE, weekly, true);
+  expect(problems).toEqual([]);
+  expect(plan).toEqual({ ...weekly, end: "2027-01-31", packs: plan.packs });
+  expect(prompts[0]!.user).toContain("Already planned in other plans:\n2027-01-01 Friday: a, effort 4 (climbing)");
+  expect(prompts[0]!.user).not.toContain("(winter_base)");
 });

@@ -3,18 +3,20 @@ import { ChevronLeft, ChevronRight, CircleCheck, FileText, MessageSquareText, Pe
 import type { Definitions } from "../src/core/definitions.ts";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Line } from "../src/core/interpret.ts";
-import { addSession, agenda, asId, changesBetween, changeSession, dayOf, lastDate, moveSession, nextInTurn, shiftPlan, skipSession, withPins, type Change, type Logged } from "../src/core/plans.ts";
+import { addSession, agenda, asId, changesBetween, changeSession, dateOf, dayOf, endPlan, isInTurn, lastDate, moveSession, nextInTurn, repeats, sessionsOf, shiftPlan, skipSession, waiting, withPins, type Change, type Logged } from "../src/core/plans.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
-import type { Plan, PlanExerciseEntry, PlanSession, StoredPlan } from "../src/core/types.ts";
+import type { Dimensions, Goal, Plan, PlanExerciseEntry, PlanSession, StoredPlan } from "../src/core/types.ts";
+import { formatTarget } from "../src/core/targets.ts";
 import { toYaml } from "../src/core/yaml.ts";
 import { api, type Overview } from "./api.ts";
 import { CHIP, Labelled } from "./Editor.tsx";
 import { useKept } from "./kept.ts";
 import type { Run } from "./Logs.tsx";
 import { MessageBox } from "./MessageBox.tsx";
-import { blankPlan, PlanReview, PlanSessionEditor, type OpenPlan } from "./PlanEditor.tsx";
+import { withOwnSchedules } from "../src/core/renamed.ts";
+import { blankPlan, Clashes, PlanReview, PlanSessionEditor, whenText, type OpenPlan } from "./PlanEditor.tsx";
 import { exercisesIn, planFacts, today, type Planned } from "./planning.ts";
-import { title, words } from "./show.ts";
+import { dimensionName, showSets, title, words } from "./show.ts";
 import { Entries } from "./Summary.tsx";
 import { canListen } from "./voice.ts";
 import { cx, error, heading, hint, notice, page, primary, question, quiet, section, tag } from "./ui.ts";
@@ -39,7 +41,9 @@ interface Props {
 export function PlanPage(props: Props) {
   const { overview, logged, definitionsFor, busy, run, onPlan, onDelete } = props;
   const { plans } = overview;
-  const [open, setOpen] = useKept<OpenPlan | null>("plan-draft", null);
+  const [draft, setOpen] = useKept<OpenPlan | null>("plan-draft", null);
+  // A draft may be from before the format changed.
+  const open = draft && { ...draft, plan: withOwnSchedules(draft.plan) };
   const [week, setWeek] = useState(() => mondayOf(today()));
   const [undo, setUndo] = useState<{ before: Plan; revision: number; what: string } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -67,7 +71,7 @@ export function PlanPage(props: Props) {
           )}
           <Week {...props} week={week} setWeek={setWeek} save={save} />
           <InTurn {...props} save={save} />
-          {overview.model && <AskForChange {...props} save={save} />}
+          {overview.model && plans.some(({ plan }) => !plan.blocks) && <AskForChange {...props} save={save} />}
           <section className={section} aria-label="Plans">
             <h2>{plans.length === 1 ? "The plan" : "Plans"}</h2>
             {plans.map((stored) => <PlanCard key={stored.plan.plan} {...props} stored={stored} save={save} onEdit={() => editPlan(stored)}
@@ -126,9 +130,9 @@ function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const items = agenda(overview.plans.map((p) => p.plan), logged, week, addDays(week, 6));
-  const dated = overview.plans.filter(({ plan }) => plan.start);
+  const dated = overview.plans.filter(({ plan }) => plan.start && !plan.blocks && (lastDate(plan) ?? week) >= week);
   const go = (to: string) => { setWeek(to); setSelected(null); setAdding(null); };
-  if (!dated.length) return null;
+  if (!overview.plans.some(({ plan }) => plan.start && !plan.blocks)) return null;
   return (
     <section aria-label="Week">
       <div className="flex items-center justify-between">
@@ -137,6 +141,7 @@ function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek
         <button className="border-transparent bg-transparent px-2" aria-label="Week after" onClick={() => go(addDays(week, 7))}><ChevronRight size={20} aria-hidden="true" /></button>
       </div>
       {week !== thisWeek && <button className={cx(quiet, "mx-auto block")} onClick={() => go(thisWeek)}>Back to this week</button>}
+      <Clashes plans={overview.plans.map((p) => p.plan)} from={week > now ? week : now} to={addDays(week, 6)} />
       <ol className="mt-2">{Array.from({ length: 7 }, (_, i) => addDays(week, i)).map((date) => {
         const own = items.filter((i) => i.date === date);
         return (
@@ -150,7 +155,8 @@ function Week({ week, setWeek, save, ...props }: Props & { week: string; setWeek
                 const stored = overview.plans.find((p) => p.plan === item.plan)!;
                 return <PlannedItem key={key} {...props} item={item} stored={stored} save={save} open={selected === key} onOpen={() => setSelected(selected === key ? null : key)} onMoved={(to) => { setSelected(null); if (to) setWeek(mondayOf(to)); }} />;
               })}
-              {adding === date && <NewSession {...props} dated={dated} date={date} onClose={() => setAdding(null)} save={save} />}
+              {adding === date && !dated.some(({ plan }) => plan.start! <= date && (lastDate(plan) ?? date) >= date) && <p className={hint}>No plan goes on that day.</p>}
+              {adding === date && dated.some(({ plan }) => plan.start! <= date && (lastDate(plan) ?? date) >= date) && <NewSession {...props} dated={dated.filter(({ plan }) => plan.start! <= date && (lastDate(plan) ?? date) >= date)} date={date} onClose={() => setAdding(null)} save={save} />}
             </div>
           </li>
         );
@@ -184,8 +190,8 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
   const begin = (what: typeof doing) => { setDoing(doing === what ? null : what); setScope("once"); setEdited(session); };
   const every = scope === "every";
   // There is a next time if the plan repeats, or has it on this weekday later on.
-  const recurs = plan.repeat_every !== undefined || session.days!.some((d) => d > dayOf(plan, date) && (d - dayOf(plan, date)) % 7 === 0);
-  const each = plan.repeat_every && plan.repeat_every !== 7 ? "Every round" : plan.repeat_every ? `Every ${longWeekday(date)}` : `Every ${longWeekday(date)} from here`;
+  const recurs = repeats(session) || !!session.days?.some((d) => d > dayOf(plan, date) && (d - dayOf(plan, date)) % 7 === 0);
+  const each = session.weekdays || session.every === 7 ? `Every ${longWeekday(date)}` : session.every ? "Every time" : `Every ${longWeekday(date)} from here`;
   const choices: [Scope, string][] = [["once", "Only this one"], ...(recurs ? [["every", each] as [Scope, string]] : [])];
   const act = (what: string, change: (plan: Plan) => Plan, to?: string) => void save(stored, what, change).then(() => onMoved(to));
   const move = (to: string) => {
@@ -194,7 +200,9 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
     else act(`${name} is moved to ${every ? longWeekday(to) : day(to)}.`, (p) => moveSession(p, session.id, date, to, every, now), to);
   };
   const near = Array.from({ length: 7 }, (_, i) => addDays(mondayOf(date) < now ? now : mondayOf(date), i)).filter((d) => d !== date);
-  const writes = plan.repeat_every && scope !== "every" && <p className={hint}>The plan repeats. To change only this, it is written out week by week for a year.</p>;
+  const end = lastDate(plan);
+  const writes = repeats(session) && scope === "once" && <p className={hint}>{name} repeats, and a plan cannot leave out one time. So its days are listed one by one instead, {end ? "until the plan ends" : "for a year from now"}.</p>;
+  const stays = scope === "rest" && <p className={hint}>Sessions on fixed weekdays and dates stay on them. Weekday sessions before the new date are left out.</p>;
   return (
     <article className="min-w-0">
       <button className="flex w-full items-center justify-between gap-3 border-transparent bg-transparent p-0 text-left" aria-expanded={open} onClick={onOpen}>
@@ -222,20 +230,20 @@ function PlannedItem({ item, stored, save, open, onOpen, onMoved, overview, defi
                 {near.map((d) => <button key={d} className={cx(CHIP, "border-muted")} disabled={!!busy} onClick={() => move(d)}>{d === now ? "Today" : every ? longWeekday(d) : day(d, { weekday: "short", day: "numeric" })}</button>)}
                 <label className="flex items-center gap-2 text-sm text-muted">or <input type="date" className="w-auto!" aria-label="Another date" onChange={(e) => e.target.value.length === 10 && Number(e.target.value.slice(0, 4)) > 2000 && move(e.target.value)} /></label>
               </div>
-              {writes}
+              {writes}{stays}
             </div>
           )}
           {doing === "skip" && !done && (
             <div className="grid gap-3 border-l-2 border-accent pl-3" role="group" aria-label={`Remove ${name}`}>
               <ScopeChoice value={scope} onChange={setScope} choices={choices} />
               {writes}
-              <button className={cx(primary, "justify-self-start")} disabled={!!busy} onClick={() => act(every ? `${name} is removed from ${longWeekday(date)}s.` : `${name} on ${day(date)} is removed.`, (p) => skipSession(p, session.id, date, every, now))}>Remove it</button>
+              <button className={cx(primary, "justify-self-start")} disabled={!!busy} onClick={() => act(every ? session.weekdays || !session.every ? `${name} is removed from ${longWeekday(date)}s.` : `${name} is removed.` : `${name} on ${day(date)} is removed.`, (p) => skipSession(p, session.id, date, every, now))}>Remove it</button>
             </div>
           )}
           {doing === "edit" && !done && (
             <div className="grid gap-3 border-l-2 border-accent pl-3" role="group" aria-label={`Change ${name}`}>
               <PlanSessionEditor session={edited} onChange={setEdited} definitions={definitionsFor(withPins(plan, overview.pins).packs)} dimensions={dimensions} />
-              <ScopeChoice value={scope} onChange={setScope} choices={plan.repeat_every || session.days!.length > 1 ? [["once", "Only this one"], ["every", "Every time"]] : []} />
+              <ScopeChoice value={scope} onChange={setScope} choices={repeats(session) || (session.days?.length ?? 1) > 1 ? [["once", "Only this one"], ["every", "Every time"]] : []} />
               {writes}
               <button className={cx(primary, "justify-self-start")} disabled={!!busy} onClick={() => act(`${name} is changed.`, (p) => changeSession(p, edited, every ? null : date, now))}>Save change</button>
             </div>
@@ -256,10 +264,9 @@ function NewSession({ dated, date, onClose, save, overview, definitionsFor, busy
     <div className="grid grid-cols-1 gap-3 border-l-2 border-accent pl-3" role="group" aria-label={`New session on ${day(date)}`}>
       {dated.length > 1 && <Labelled label="Plan"><select value={into} onChange={(e) => setInto(e.target.value)}>{dated.map((p) => <option key={p.plan.plan} value={p.plan.plan}>{title(p.plan.plan)}</option>)}</select></Labelled>}
       <PlanSessionEditor session={session} onChange={setSession} rename={(n) => asId(n) || "session"} definitions={definitionsFor(withPins(plan, overview.pins).packs)} dimensions={overview.dimensions} />
-      <ScopeChoice value={scope} onChange={setScope} choices={plan.repeat_every ? [["once", "Only this day"], ["every", plan.repeat_every === 7 ? `Every ${longWeekday(date)}` : "Every round"]] : []} />
-      {plan.repeat_every && scope === "once" && <p className={hint}>The plan repeats. To add only this, it is written out week by week for a year.</p>}
+      <ScopeChoice value={scope} onChange={setScope} choices={[["once", "Only this day"], ["every", `Every ${longWeekday(date)}`]]} />
       <div className="flex gap-2">
-        <button className={primary} disabled={!!busy} onClick={() => void save(stored, "The session is added.", (p) => addSession(p, session.id === "session" && session.sport ? { ...session, id: asId(session.sport) || "session" } : session, date, scope === "every", today())).then(onClose)}>Add to plan</button>
+        <button className={primary} disabled={!!busy} onClick={() => void save(stored, "The session is added.", (p) => addSession(p, session.id === "session" && session.sport ? { ...session, id: asId(session.sport) || "session" } : session, date, scope === "every")).then(onClose)}>Add to plan</button>
         <button onClick={onClose}>Cancel</button>
       </div>
     </div>
@@ -269,10 +276,11 @@ function NewSession({ dated, date, onClose, save, overview, definitionsFor, busy
 /** Sessions without days, and plans that have not been given a start. */
 function InTurn({ overview, logged, busy, onStart, onDone, save }: Props & { save: Save }) {
   const monday = mondayOf(today());
+  const unstarted = waiting(overview.plans.map((p) => p.plan), today());
   return overview.plans.map((stored) => {
     const { plan } = stored;
-    const next = nextInTurn(plan, logged);
-    const waits = !plan.start && plan.sessions.some((s) => s.days);
+    const next = nextInTurn(plan, logged, today());
+    const waits = unstarted.includes(plan);
     if (!next && !waits) return null;
     return (
       <section key={plan.plan} className={section} aria-label={title(plan.plan)}>
@@ -284,7 +292,7 @@ function InTurn({ overview, logged, busy, onStart, onDone, save }: Props & { sav
         {next && (
           <>
             <h2>{title(plan.plan)}, in turn</h2>
-            <ul className="grid gap-2">{plan.sessions.filter((s) => !s.days).map((session) => (
+            <ul className="grid gap-2">{sessionsOf(plan).filter(isInTurn).map((session) => (
               <li key={session.id} className="flex items-center justify-between gap-3">
                 <div className="min-w-0"><span className="font-medium">{title(session.id)}</span>{session === next && <span className={cx(tag, "ml-2")}>next</span>}
                   <span className={cx(hint, "block")}>{[planFacts(session, overview.dimensions), exercisesIn(session)].filter(Boolean).join(" · ")}</span></div>
@@ -309,7 +317,7 @@ function showChange({ kind, session, date, to }: Change): ReactNode {
 
 /** Life comes up. Say so, look at what it does to the plan, and accept it. */
 function AskForChange({ overview, busy, run, save }: Props & { save: Save }) {
-  const { plans } = overview;
+  const plans = overview.plans.filter(({ plan }) => !plan.blocks);
   const [about, setAbout] = useState(plans[0]!.plan.plan);
   const stored = plans.find((p) => p.plan.plan === about) ?? plans[0]!;
   const [text, setText] = useState("");
@@ -323,7 +331,8 @@ function AskForChange({ overview, busy, run, save }: Props & { save: Save }) {
     setText("");
   });
   const { questions = [], problems = [], unsaid = [] } = current?.draft ?? {};
-  const same = current && JSON.stringify(current.draft.plan.sessions) === JSON.stringify(stored.plan.sessions) && current.draft.plan.start === stored.plan.start;
+  const same = current && (["sessions", "start", "end", "goals"] as const).every((k) => JSON.stringify(current.draft.plan[k]) === JSON.stringify(stored.plan[k]));
+  const ends = current && current.draft.plan.end !== stored.plan.end ? lastDate(current.draft.plan) : null;
   return (
     <section className={section} aria-label="Change of plans">
       <h2>Something came up?</h2>
@@ -334,7 +343,9 @@ function AskForChange({ overview, busy, run, save }: Props & { save: Save }) {
         <div className="grid gap-3 bg-panel p-4" role="status">
           <ul className="grid gap-1">{changes.slice(0, 12).map((c, i) => <li key={i}>{showChange(c)}</li>)}</ul>
           {changes.length > 12 && <p className={hint}>And {changes.length - 12} more in the next eight weeks.</p>}
-          {!changes.length && <p>This changes the plan more than eight weeks ahead.</p>}
+          {ends && <p>The plan ends on {day(ends)}.</p>}
+          {!changes.length && !ends && <p>This changes the plan more than eight weeks ahead.</p>}
+          <Clashes plans={[current.draft.plan, ...plans.map((p) => p.plan).filter((p) => p.plan !== stored.plan.plan)]} from={today()} to={addDays(today(), 20)} />
           {unsaid.length > 0 && <p className={notice}>Not in your words, so check: {unsaid.join(", ")}</p>}
           <div className="flex gap-2"><button className={primary} disabled={!!busy} onClick={() => void save(stored, "The plan is changed.", () => current.draft.plan).then(() => setAsked(null))}>Change the plan</button><button onClick={() => setAsked(null)}>Drop it</button></div>
         </div>
@@ -346,21 +357,33 @@ function AskForChange({ overview, busy, run, save }: Props & { save: Save }) {
   );
 }
 
-function PlanCard({ stored, save, onEdit, onDelete, busy }: Omit<Props, "onDelete"> & { stored: StoredPlan; save: Save; onEdit(): void; onDelete(): void }) {
+function showGoal(goal: Goal, plan: Plan, definitions: Definitions, dimensions: Dimensions): string {
+  const what = goal.exercise !== undefined ? `${title(goal.exercise)}, ${showSets([goal.target], definitions.exercise(goal.exercise), dimensions).join("")}`
+    : (({ text, unit }) => `${dimensionName(goal.dimension)} ${text} ${unit}`.trim())(formatTarget(goal.target, goal.dimension, undefined, dimensions));
+  const by = goal.date ?? (goal.day !== undefined && plan.start ? dateOf(plan, goal.day) : undefined);
+  return [goal.description, what, by ? `by ${day(by)}` : goal.day !== undefined && `by day ${goal.day}`].filter(Boolean).join(" · ");
+}
+
+function PlanCard({ stored, save, onEdit, onDelete, busy, overview, definitionsFor }: Omit<Props, "onDelete"> & { stored: StoredPlan; save: Save; onEdit(): void; onDelete(): void }) {
   const { plan } = stored;
   const end = lastDate(plan);
   const [text, setText] = useState<string | null>(null);
   const [wrong, setWrong] = useState("");
   const facts = [
-    plan.repeat_every === 7 ? "Repeats every week" : plan.repeat_every ? `Repeats every ${plan.repeat_every} days` : "", plan.start && `${plan.start > today() ? "starts" : "started"} ${day(plan.start, { day: "numeric", month: "short", year: "numeric" })}`,
-    end && `ends ${day(end, { day: "numeric", month: "short", year: "numeric" })}`,
+    plan.start && `${plan.start > today() ? "starts" : "started"} ${day(plan.start, { day: "numeric", month: "short", year: "numeric" })}`,
+    plan.start && !end && "goes on until you end it",
+    end && `${end < today() ? "ended" : "ends"} ${day(end, { day: "numeric", month: "short", year: "numeric" })}`,
   ].filter(Boolean).join(", ");
   return (
     <article className="grid gap-2 border-b border-line pb-4">
       <h3>{title(plan.plan)}</h3>
       {facts && <p className={hint}>{facts.replace(/^./, (c) => c.toUpperCase())}</p>}
       {plan.description && <p className="text-sm">{plan.description}</p>}
-      <div className="flex flex-wrap gap-2"><button disabled={!!busy} onClick={onEdit}>Edit plan</button><button disabled={!!busy} onClick={onDelete}>Delete</button></div>
+      {plan.blocks && <p className="text-sm">Made of {plan.blocks.map((b) => title(b)).join(", ")}, in that order.</p>}
+      {plan.sessions && <ul className="text-sm">{plan.sessions.map((s) => <li key={s.id}>{title(s.id)}: {whenText(plan, s)}</li>)}</ul>}
+      {plan.goals && <ul className="text-sm" aria-label="Goals">{plan.goals.map((g) => <li key={g.id}>Goal: {showGoal(g, plan, definitionsFor(plan.packs), overview.dimensions)}</li>)}</ul>}
+      <div className="flex flex-wrap gap-2"><button disabled={!!busy} onClick={onEdit}>Edit plan</button>
+        {plan.start && plan.start <= today() && (!end || end > today()) && <button disabled={!!busy} onClick={() => void save(stored, `${title(plan.plan)} ends today.`, (p) => endPlan(p, today()))}>End it today</button>}<button disabled={!!busy} onClick={onDelete}>Delete</button></div>
       <details onToggle={(e) => { setText(e.currentTarget.open ? toYaml(plan) : null); setWrong(""); }}>
         <summary>The document</summary>
         {text !== null && (

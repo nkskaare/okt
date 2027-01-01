@@ -1,12 +1,28 @@
-import type { Plan, PlanSession } from "./types.ts";
-import { addDays, daysBetween } from "./time.ts";
+import type { Plan, PlanSession, Weekday } from "./types.ts";
+import { addDays, daysBetween, mondayOf } from "./time.ts";
 
 // Reading and changing a plan. Every change gives a new plan document that follows
 // the spec, and the server validates it like any other.
 
+export const WEEKDAYS: Weekday[] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+export const weekdayIn = (date: string): Weekday => WEEKDAYS[daysBetween(mondayOf(date), date)]!;
+
+/** None for a plan made of blocks. They are plans of their own. */
+export const sessionsOf = (plan: Plan): PlanSession[] => plan.sessions ?? [];
 export const dayOf = (plan: Plan, date: string) => daysBetween(plan.start!, date) + 1;
 export const dateOf = (plan: Plan, day: number) => addDays(plan.start!, day - 1);
-const inCycle = (day: number, length: number) => ((((day - 1) % length) + length) % length) + 1;
+/** The last date of a plan that ends, if it is known. */
+export const lastDate = (plan: Plan): string | null => (typeof plan.end === "string" ? plan.end : plan.end !== undefined && plan.start ? dateOf(plan, plan.end) : null);
+
+export type Schedule = Pick<PlanSession, "weekdays" | "days" | "every" | "date">;
+export function contentsOf({ weekdays, days, every, date, ...contents }: PlanSession): Omit<PlanSession, keyof Schedule> {
+  return contents;
+}
+export const scheduleOf = ({ weekdays, days, every, date }: PlanSession): Schedule =>
+  ({ ...(weekdays && { weekdays }), ...(days && { days }), ...(every !== undefined && { every }), ...(date !== undefined && { date }) });
+/** Done whenever it fits, one after the other. */
+export const isInTurn = (s: PlanSession) => !s.weekdays && !s.days && s.date === undefined;
+export const repeats = (s: PlanSession) => s.weekdays !== undefined || s.every !== undefined;
 
 /** One session on one date. */
 export interface Occurrence {
@@ -14,17 +30,23 @@ export interface Occurrence {
   session: PlanSession;
   date: string;
 }
+const byDate = (a: { date: string }, b: { date: string }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 /** What a plan with a start says for these dates, both included. */
 export function occurrences(plan: Plan, from: string, to: string): Occurrence[] {
   if (!plan.start) return [];
-  const [first, last] = [Math.max(1, dayOf(plan, from)), dayOf(plan, to)];
-  const found = plan.sessions.flatMap((session) => (session.days ?? []).flatMap((day) => {
-    if (!plan.repeat_every) return day >= first && day <= last ? [day] : [];
-    const days: number[] = [];
-    for (let d = day + Math.max(0, Math.ceil((first - day) / plan.repeat_every)) * plan.repeat_every; d <= last; d += plan.repeat_every) days.push(d);
-    return days;
-  }).map((day) => ({ plan, session, date: dateOf(plan, day) })));
-  return found.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const end = lastDate(plan);
+  const [first, last] = [from > plan.start ? from : plan.start, end !== null && end < to ? end : to];
+  const dates = ({ weekdays, days = [], every, date }: PlanSession): string[] => {
+    if (date !== undefined) return [date];
+    if (weekdays) return Array.from({ length: Math.max(0, daysBetween(first, last) + 1) }, (_, i) => addDays(first, i)).filter((d) => weekdays.includes(weekdayIn(d)));
+    return days.flatMap((day) => {
+      if (!every) return [dateOf(plan, day)];
+      const found: string[] = [];
+      for (let d = day + Math.max(0, Math.ceil((dayOf(plan, first) - day) / every)) * every; d <= dayOf(plan, last); d += every) found.push(dateOf(plan, d));
+      return found;
+    });
+  };
+  return sessionsOf(plan).flatMap((session) => dates(session).filter((d) => d >= first && d <= last).map((date) => ({ plan, session, date }))).sort(byDate);
 }
 
 /** A logged session that says which planned one it was. */
@@ -38,11 +60,11 @@ export interface Item extends Occurrence {
   /** What was logged for it. */
   done?: Logged;
 }
-/** A session done this many days early or late still counts as the planned one. */
+/** A session done this many days early or late, or any day that week, still counts as the planned one. */
 const NEAR = 3;
 /** All plans together, with what was done. A session that was moved in life but not in the plan goes with the nearest one. */
 export function agenda(plans: Plan[], logged: Logged[], from: string, to: string): Item[] {
-  const items: Item[] = plans.flatMap((p) => occurrences(p, addDays(from, -2 * NEAR), addDays(to, 2 * NEAR)));
+  const items: Item[] = plans.flatMap((p) => occurrences(p, addDays(from, -9), addDays(to, 9)));
   const same = (item: Item, l: Logged) => !item.done && l.planned === `${item.plan.plan}/${item.session.id}`;
   const left = logged.filter((l) => {
     const item = items.find((i) => i.date === l.date && same(i, l));
@@ -50,18 +72,30 @@ export function agenda(plans: Plan[], logged: Logged[], from: string, to: string
     return !item;
   });
   for (const l of left.sort((a, b) => (a.date < b.date ? -1 : 1))) {
-    const near = items.filter((i) => same(i, l) && Math.abs(daysBetween(i.date, l.date)) <= NEAR)
+    const near = items.filter((i) => same(i, l) && (Math.abs(daysBetween(i.date, l.date)) <= NEAR || mondayOf(i.date) === mondayOf(l.date)))
       .sort((a, b) => Math.abs(daysBetween(a.date, l.date)) - Math.abs(daysBetween(b.date, l.date)));
     if (near[0]) near[0].done = l;
   }
   return items.filter((i) => i.date >= from && i.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
-/** For a plan whose sessions have no days: the one after the last that was done. */
-export function nextInTurn(plan: Plan, logged: Logged[]): PlanSession | null {
-  const turns = plan.sessions.filter((s) => !s.days);
-  const last = logged.filter((l) => turns.some((s) => l.planned === `${plan.plan}/${s.id}`)).sort((a, b) => (a.date < b.date ? -1 : 1)).at(-1);
+/** For sessions without a fixed day: the one after the last that was done. Null if the plan is not going on. */
+export function nextInTurn(plan: Plan, logged: Logged[], today: string): PlanSession | null {
+  const end = lastDate(plan);
+  if ((plan.start && plan.start > today) || (end !== null && end < today)) return null;
+  const turns = sessionsOf(plan).filter(isInTurn);
+  const last = logged.filter((l) => turns.some((s) => l.planned === `${plan.plan}/${s.id}`)).sort(byDate).at(-1);
   return turns.length ? turns[(turns.findIndex((s) => last?.planned === `${plan.plan}/${s.id}`) + 1) % turns.length]! : null;
+}
+/** Plans that wait to be started. A block does when the plan has begun and the block before it is over. */
+export function waiting(plans: Plan[], today: string): Plan[] {
+  const held = new Set(plans.flatMap(({ start, blocks = [] }) => {
+    const over = (p: Plan) => p.start !== undefined && (lastDate(p) ?? today) < today;
+    const now = blocks.flatMap((id) => plans.find((p) => p.plan === id) ?? []).find((p) => !over(p));
+    const next = start && start <= today && now && !now.start ? now.plan : null;
+    return blocks.filter((id) => id !== next);
+  }));
+  return plans.filter((p) => !p.start && !held.has(p.plan) && (p.blocks || sessionsOf(p).some((s) => !isInTurn(s))));
 }
 
 /** An ID the spec accepts. */
@@ -75,135 +109,181 @@ export function freeId(wanted: string, taken: string[]): string {
   return id;
 }
 
-const later = (...dates: string[]) => dates.sort().at(-1)!;
-/** How far ahead a repeating plan is written out, in days. */
-const YEAR = 364;
-/**
- * The spec has no exceptions in a plan that repeats. It says to write such a plan
- * out in full instead, so one time can be moved or left out without the others.
- */
-export function writtenOut(plan: Plan, today: string, ...dates: string[]): Plan {
-  const { repeat_every: length, ...rest } = plan;
-  if (!length) return plan;
-  const last = Math.max(length, dayOf(plan, addDays(later(today, plan.start!, ...dates), YEAR)));
-  return { ...rest, sessions: plan.sessions.map((s) => {
-    if (!s.days) return s;
-    const days: number[] = [];
-    for (let from = 0; from < last; from += length) days.push(...s.days.map((d) => d + from).filter((d) => d <= last));
-    return { ...s, days: days.sort((a, b) => a - b) };
-  }) };
-}
-/** Day 1 is moved back if the date is before it. For plans that do not repeat. */
-function startingBy(plan: Plan, date: string): Plan {
-  const early = daysBetween(date, plan.start!);
-  if (early <= 0) return plan;
-  return { ...plan, start: date, sessions: plan.sessions.map((s) => (s.days ? { ...s, days: s.days.map((d) => d + early) } : s)) };
-}
-
 function find(plan: Plan, id: string): PlanSession {
-  const session = plan.sessions.find((s) => s.id === id);
+  const session = sessionsOf(plan).find((s) => s.id === id);
   if (!session) throw new Error(`The plan has no session called ${id}.`);
   return session;
 }
-function on(plan: Plan, id: string, date: string) {
-  if (!occurrences({ ...plan, sessions: [find(plan, id)] }, date, date).length) throw new Error(`${id} is not planned on ${date}.`);
+function on(plan: Plan, id: string, date: string): PlanSession {
+  const session = find(plan, id);
+  if (!occurrences(withSessions(plan, [session]), date, date).length) throw new Error(`${id} is not planned on ${date}.`);
+  return session;
 }
-function withSessions(plan: Plan, sessions: PlanSession[]): Plan {
+function inside(plan: Plan, date: string) {
+  const end = lastDate(plan);
+  if (!plan.start) throw new Error("The plan has no start yet, so nothing can be put on a date.");
+  if (date < plan.start) throw new Error(`The plan starts on ${plan.start}, so ${date} is too early. Change when it starts first.`);
+  if (end !== null && date > end) throw new Error(`The plan ends on ${end}, so ${date} is too late. Change when it ends first.`);
+}
+export function withSessions(plan: Plan, sessions: PlanSession[]): Plan {
+  if (plan.blocks) throw new Error("This plan is made of blocks. Change the block instead.");
+  return { ...plan, sessions } as Plan;
+}
+/** Null takes it out of the plan. */
+function put(plan: Plan, id: string, session: PlanSession | null): Plan {
+  const sessions = sessionsOf(plan).flatMap((s) => (s.id !== id ? [s] : session ? [session] : []));
   if (!sessions.length) throw new Error("That is the last session in the plan. Delete the plan instead.");
-  return { ...plan, sessions };
+  return withSessions(plan, sessions);
 }
-const setDays = (plan: Plan, id: string, days: number[]): Plan => {
-  const unique = [...new Set(days)].sort((a, b) => a - b);
-  if (unique.length < days.length) throw new Error("The same session is already planned on that day.");
-  return withSessions(plan, plan.sessions.flatMap((s) => (s.id !== id ? [s] : unique.length ? [{ ...s, days: unique }] : [])));
-};
-/** With `every`, the same weekday from then on, or the same day of each round in a plan that repeats. */
+/** On these days and no others. None takes it out of the plan. */
+function onDays(plan: Plan, session: PlanSession, days: number[], every?: number): Plan {
+  const places = days.map((d) => (every ? d % every : d));
+  if (new Set(places).size < days.length) throw new Error("The same session is already planned on that day.");
+  return put(plan, session.id, days.length ? { ...contentsOf(session), days: [...days].sort((a, b) => a - b), ...(every && { every }) } : null);
+}
+
+/** How far ahead a repeating session is written out in a plan without an end, in days. */
+const YEAR = 364;
+/**
+ * The spec has no way to skip or move one time of a session that repeats. So that
+ * session, and no other, gets every day it is done on listed in `days`. It keeps its
+ * ID, so what is logged still belongs to it. It lasts until the plan ends, or for a year.
+ */
+export function daysWrittenOut(plan: Plan, session: PlanSession, today: string, ...dates: string[]): number[] {
+  if (!repeats(session)) return session.days ?? [];
+  const last = lastDate(plan) ?? addDays([today, plan.start!, ...dates].sort().at(-1)!, YEAR);
+  return occurrences(withSessions(plan, [session]), plan.start!, last).map((o) => dayOf(plan, o.date));
+}
+
+/** With `every`, each time it repeats. Where the days are listed, that is the same weekday from then on. */
 const together = (day: number) => (d: number) => d >= day && (d - day) % 7 === 0;
 
 export function moveSession(plan: Plan, id: string, from: string, to: string, every: boolean, today: string): Plan {
-  on(plan, id, from);
+  const session = on(plan, id, from);
   if (from === to) return plan;
-  const { repeat_every: length } = plan;
-  if (every && length) {
-    const day = inCycle(dayOf(plan, from), length);
-    return setDays(plan, id, find(plan, id).days!.map((d) => (d === day ? inCycle(dayOf(plan, to), length) : d)));
+  inside(plan, to);
+  const by = daysBetween(from, to);
+  const { weekdays, days, every: length } = session;
+  if (session.date !== undefined) return put(plan, id, { ...session, date: to });
+  if (every && weekdays) {
+    if (weekdayIn(from) !== weekdayIn(to) && weekdays.includes(weekdayIn(to))) throw new Error("The same session is already planned on that day.");
+    return put(plan, id, { ...session, weekdays: inWeek(weekdays.map((w) => (w === weekdayIn(from) ? weekdayIn(to) : w))) });
   }
-  const open = startingBy(writtenOut(plan, today, from, to), to);
-  const day = dayOf(open, from);
+  if (every && length) {
+    // Within its own round, so it does not begin rounds later than before.
+    const moved = (d: number) => (d + (by % length) < 1 ? d + (by % length) + length : d + (by % length));
+    return onDays(plan, session, days!.map((d) => ((dayOf(plan, from) - d) % length === 0 ? moved(d) : d)), length);
+  }
+  const day = dayOf(plan, from);
   const moves = every ? together(day) : (d: number) => d === day;
-  return setDays(open, id, find(open, id).days!.map((d) => (moves(d) ? d + daysBetween(from, to) : d)));
+  return onDays(plan, session, daysWrittenOut(plan, session, today, from, to).map((d) => (moves(d) ? d + by : d)));
 }
+const inWeek = (weekdays: Weekday[]) => WEEKDAYS.filter((w) => weekdays.includes(w));
 
 export function skipSession(plan: Plan, id: string, date: string, every: boolean, today: string): Plan {
-  on(plan, id, date);
-  const { repeat_every: length } = plan;
-  if (every && length) return setDays(plan, id, find(plan, id).days!.filter((d) => d !== inCycle(dayOf(plan, date), length)));
-  const open = writtenOut(plan, today, date);
-  const day = dayOf(open, date);
+  const session = on(plan, id, date);
+  const { weekdays, days, every: length } = session;
+  if (session.date !== undefined) return put(plan, id, null);
+  if (every && weekdays) {
+    const left = weekdays.filter((w) => w !== weekdayIn(date));
+    return put(plan, id, left.length ? { ...session, weekdays: left } : null);
+  }
+  const day = dayOf(plan, date);
+  if (every && length) return onDays(plan, session, days!.filter((d) => (day - d) % length !== 0), length);
   const goes = every ? together(day) : (d: number) => d === day;
-  return setDays(open, id, find(open, id).days!.filter((d) => !goes(d)));
+  return onDays(plan, session, daysWrittenOut(plan, session, today, date).filter((d) => !goes(d)));
 }
 
-/** Everything from a date on, moved by the days between the two. For when a week was lost. */
+/**
+ * Everything from a date on, moved by the days between the two. For when a week was
+ * lost. As when `start` moves, weekdays and dates stay put, but no weekday session
+ * is left in the days that were lost.
+ */
 export function shiftPlan(plan: Plan, from: string, to: string, today: string): Plan {
   if (!plan.start) throw new Error("The plan has not started, so there is nothing to move.");
   if (from === to) return plan;
-  // All of it, so it can go on repeating.
-  if (from <= plan.start) return { ...plan, start: addDays(plan.start, daysBetween(from, to)) };
-  const open = startingBy(writtenOut(plan, today, from, to), to);
-  const day = dayOf(open, from);
-  return { ...open, sessions: open.sessions.map((s) => {
-    if (!s.days) return s;
-    const days = s.days.map((d) => (d >= day ? d + daysBetween(from, to) : d));
-    return { ...s, days: [...new Set(days)].sort((a, b) => a - b) };
-  }) };
+  const by = daysBetween(from, to);
+  if (from <= plan.start) return { ...plan, start: addDays(plan.start, by) };
+  inside({ ...plan, end: undefined }, to);
+  const day = dayOf(plan, from);
+  const later = (d: number) => (d >= day ? d + by : d);
+  const longer: Plan = { ...plan, ...(typeof plan.end === "number" && { end: plan.end + Math.max(0, by) }) };
+  let next: Plan = { ...plan,
+    ...(typeof plan.end === "number" && { end: later(plan.end) }),
+    ...(plan.goals && { goals: plan.goals.map((g) => (g.day === undefined ? g : { ...g, day: later(g.day) })) }),
+  };
+  for (const session of sessionsOf(plan)) {
+    if (session.weekdays) {
+      const all = daysWrittenOut(longer, session, today, from, to);
+      const left = all.filter((d) => d < day || d >= day + by);
+      if (by > 0 && left.length < all.length) next = onDays(next, session, left);
+    } else if (session.days) {
+      next = onDays(next, session, [...new Set(daysWrittenOut(plan, session, today, from, to).map(later))]);
+    }
+  }
+  return next;
+}
+
+/** Nothing after this date. What was planned for a later one goes, since the spec does not allow it. */
+export function endPlan(plan: Plan, date: string): Plan {
+  if (!plan.start || date < plan.start) throw new Error("The plan has not started. Delete it instead.");
+  if (plan.blocks) return { ...plan, end: date };
+  const sessions = sessionsOf(plan).filter((s) => s.date === undefined || s.date <= date);
+  if (!sessions.length) throw new Error("Nothing is left in the plan. Delete it instead.");
+  return { ...withSessions(plan, sessions), end: date };
 }
 
 /** Whatever its days are. */
-export const removeSession = (plan: Plan, id: string): Plan => withSessions(plan, plan.sessions.filter((s) => s !== find(plan, id)));
+export const removeSession = (plan: Plan, id: string): Plan => put(plan, find(plan, id).id, null);
 
-/** Without a date it is done in turn. In a plan that repeats, `every` is each round. */
-export function addSession(plan: Plan, session: PlanSession, date: string | null, every: boolean, today: string): Plan {
-  const added = { ...session, id: freeId(session.id, plan.sessions.map((s) => s.id)) };
-  if (!date) {
-    const { days, ...rest } = added;
-    return { ...plan, sessions: [...plan.sessions, rest] };
-  }
-  if (every && plan.repeat_every) return { ...plan, sessions: [...plan.sessions, { ...added, days: [inCycle(dayOf(plan, date), plan.repeat_every)] }] };
-  const open = startingBy(writtenOut(plan, today, date), date);
-  return { ...open, sessions: [...open.sessions, { ...added, days: [dayOf(open, date)] }] };
+/** Without a date it is done in turn. With `every`, it is done weekly from that date. */
+export function addSession(plan: Plan, session: PlanSession, date: string | null, every: boolean): Plan {
+  const id = freeId(session.id, sessionsOf(plan).map((s) => s.id));
+  if (date) inside(plan, date);
+  const schedule = (): Schedule => {
+    if (!date) return {};
+    if (!every) return { date };
+    // A weekday goes for the whole plan, also the weeks that are over.
+    return dayOf(plan, date) <= 7 ? { weekdays: [weekdayIn(date)] } : { days: [dayOf(plan, date)], every: 7 };
+  };
+  return withSessions(plan, [...sessionsOf(plan), { ...contentsOf(session), id, ...schedule() }]);
 }
 
-/** New contents, on every day it is planned or only on one. That one then becomes a session of its own. */
+/** New contents, every time or only on one date. That one then becomes a session of its own. */
 export function changeSession(plan: Plan, session: PlanSession, date: string | null, today: string): Plan {
   const before = find(plan, session.id);
-  const contents = (s: PlanSession): PlanSession => ({ ...session, id: s.id, ...(s.days && { days: s.days }) });
-  if (!date || (!plan.repeat_every && before.days?.length === 1)) return { ...plan, sessions: plan.sessions.map((s) => (s === before ? contents(s) : s)) };
-  const without = skipSession(plan, session.id, date, false, today);
-  return addSession(without, session, date, false, today);
+  const once = before.date !== undefined || (!repeats(before) && before.days?.length === 1);
+  if (!date || once) return put(plan, before.id, { ...contentsOf(session), id: before.id, ...scheduleOf(before) });
+  return addSession(skipSession(plan, session.id, date, false, today), session, date, false);
 }
 
+const withoutId = ({ id, ...rest }: Omit<PlanSession, keyof Schedule>) => rest;
 /** As the spec writes it: what the plan is first, and the sessions last. */
 export function inOrder(document: Plan): Plan {
-  const { plan, version, description, packs, start, repeat_every, sessions, ...other } = document;
-  return {
-    plan, version, ...(description !== undefined && { description }), packs, ...(start !== undefined && { start }), ...(repeat_every !== undefined && { repeat_every }), ...other,
-    sessions: sessions.map(({ id, days, ...s }) => ({ id, ...(days && { days }), ...s })),
-  };
+  const { plan, version, description, packs, start, end, goals, blocks, sessions, ...other } = document;
+  const ordered = { plan, version, description, packs, start, end, goals, ...other, blocks, sessions: sessions?.map(({ id, ...s }) => ({ id, ...scheduleOf({ id, ...s }), ...withoutId(contentsOf({ id, ...s })) })) };
+  return Object.fromEntries(Object.entries(ordered).filter(([, v]) => v !== undefined)) as unknown as Plan;
 }
 /** Lets a plan use packs that came after it was made. */
 export function withPins(plan: Plan, pins: string[]): Plan {
   const name = (pin: string) => pin.split("@")[0];
   return { ...plan, packs: [...plan.packs, ...pins.filter((p) => !plan.packs.some((q) => name(q) === name(p)))] };
 }
-/** The last date in a plan that ends. */
-export function lastDate(plan: Plan): string | null {
-  const days = plan.sessions.flatMap((s) => s.days ?? []);
-  return plan.start && !plan.repeat_every && days.length ? dateOf(plan, Math.max(...days)) : null;
-}
 /** The planned session that a log refers to, if the plan still has it. */
 export const plannedSession = (plans: Plan[], planned: string | undefined): PlanSession | undefined =>
-  plans.flatMap((p) => p.sessions.filter((s) => `${p.plan}/${s.id}` === planned))[0];
+  plans.flatMap((p) => sessionsOf(p).filter((s) => `${p.plan}/${s.id}` === planned))[0];
+
+/** How hard a session is that should not come right after another, on the spec's scale from 1 to 5. */
+const HARD = 4;
+export interface Clash {
+  first: Occurrence;
+  second: Occurrence;
+}
+/** Hard sessions on the same day or in a row, across all plans. Sessions that do not say how hard they are count for nothing. */
+export function clashes(plans: Plan[], from: string, to: string): Clash[] {
+  const hard = plans.flatMap((p) => occurrences(p, addDays(from, -1), to)).filter((o) => (o.session.effort ?? 0) >= HARD).sort(byDate);
+  return hard.flatMap((second, i) => hard.slice(0, i).filter((first) => second.date >= from && daysBetween(first.date, second.date) <= 1).map((first) => ({ first, second })));
+}
 
 export interface Change {
   kind: "added" | "removed" | "moved" | "changed";
@@ -226,9 +306,9 @@ export function changesBetween(before: Plan, after: Plan, today: string, days = 
     else changes.push({ kind: "removed", session: gone.session, date: gone.date });
   }
   changes.push(...added.map((o): Change => ({ kind: "added", session: o.session, date: o.date })));
-  const contents = ({ days: _, ...s }: PlanSession) => JSON.stringify(s);
-  for (const session of after.sessions) {
-    const was = before.sessions.find((s) => s.id === session.id);
+  const contents = (s: PlanSession) => JSON.stringify(contentsOf(s));
+  for (const session of sessionsOf(after)) {
+    const was = sessionsOf(before).find((s) => s.id === session.id);
     if (was && contents(was) !== contents(session)) changes.push({ kind: "changed", session });
   }
   return changes.sort((a, b) => ((a.date ?? "9") < (b.date ?? "9") ? -1 : 1));

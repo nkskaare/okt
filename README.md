@@ -52,7 +52,7 @@ Open http://localhost:3000.
 | Any service with an OpenAI-style API | `LLM_PROVIDER=openai-compatible`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | That service |
 | None | `LLM_PROVIDER=none` | Nowhere |
 
-The AI is sent what you type, the packs and your remembered names. When you correct a session, it is sent that session too, and what the plan said if it was planned. When you change a plan, it is sent the plan and which of its sessions are done. It is never sent the rest of your diary.
+The AI is sent what you type, the packs and your remembered names. When you correct a session, it is sent that session too, and what the plan said if it was planned. When you change a plan, it is sent the plan, which of its sessions are done, and when the sessions of your other plans are. It is never sent the rest of your diary.
 
 For a local model, start the bundled Ollama and download a model once:
 
@@ -103,7 +103,23 @@ Keyboard dictation and tools such as Wispr Flow type straight into the text box,
 
 When life comes up, tap a session to move, remove or change it, or write "I can't train on Thursday, move it to Friday". For the latter the AI only names the changes. Code makes them, so the rest of the plan stays as it is, and you see them before they are saved. You can also move a session and everything after it, and undo the last change.
 
-Every change edits the plan document itself, which you find under **The document**. The specification has no exceptions in a plan that repeats, so changing a single week writes it out week by week for a year from then, as the specification says to. Changing every week keeps it repeating.
+Each session has its own schedule: every week on some weekdays, on days of the plan (once, or again every so many days), on one date, or in turn with the others. Moving the start of a plan moves its days, while weekdays and dates stay put. A plan goes on until its end, or until you end it.
+
+Plans may overlap, such as one for climbing and one for running. The week shows them together, and warns when two hard sessions (effort 4 or 5) come on the same day or in a row. It only knows how hard a session is if the plan says so.
+
+Goals and blocks from a plan file are kept and shown, but are so far only changed in the text. Each block is a plan of its own, and the app asks when to start it once the one before is over.
+
+Every change edits the plan document itself, which you find under **The document**.
+
+#### Skipping one time
+
+The format has no way to skip or move a single time of a session that repeats. This is how the app does it, in `src/core/plans.ts`:
+
+- The session that changes loses `weekdays` or `every`, and gets every day it is done on listed in `days`, without the one that is skipped. It is written out until the plan ends, or for a year if it has no end. Other sessions are not touched.
+- It keeps its ID, so what was logged from it still belongs to it.
+- A session added once, or changed only once, becomes a session of its own with a `date`.
+
+What this loses: the session no longer repeats, stops after a year in a plan without an end, and follows the start instead of its weekday. A list of exceptions on the session, such as `except: ["2027-02-04"]`, would avoid all of it. A move is then an exception and a session with a `date`.
 
 ### When a set was finished
 
@@ -283,10 +299,10 @@ To add a kind of watch file, implement `RecordingReader` and list it in `src/ada
 
 ### Update the spec
 
-The spec is an npm dependency, pinned to a commit in `package.json`. To move to a newer one:
+The spec is an npm dependency from its main branch. `package-lock.json` holds the exact commit, so it changes only when you ask for a newer one:
 
 ```bash
-npm install github:nkskaare/open-exercise-specification#COMMIT
+npm install github:nkskaare/open-exercise-specification
 ```
 
 If it renames a field, add the old name to `src/core/renamed.ts`. Shares of body weight are in `src/core/load.ts`.

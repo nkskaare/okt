@@ -4,14 +4,14 @@ import type { DiaryStore, LanguageModel, RecordingReader, Specification, Transcr
 import type { Alias, FrozenPack, Log, Measurement, Plan, Problem, Recording, Session, StoredMeasurement, StoredPlan, StoredSession } from "./types.ts";
 import { Answer, answerSchema, sameAgain, systemPrompt, toDraft, userPrompt, type Context, type Draft, type Line } from "./interpret.ts";
 import { ChangeAnswer, PlanAnswer, planSchema, planSystemPrompt, planUserPrompt, toPlanDraft, type PlanContext, type PlanDraft } from "./draft-plan.ts";
-import { inOrder, plannedSession, type Logged } from "./plans.ts";
+import { inOrder, plannedSession, sessionsOf, type Logged } from "./plans.ts";
 import { Definitions } from "./definitions.ts";
 import { isPrerelease, latestPins, logIdOf, readPack } from "./packs.ts";
 import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
 import type { Slice, View } from "./views.ts";
 import { exportDiary } from "./export.ts";
 import { dateIn } from "./time.ts";
-import { withNewNames } from "./renamed.ts";
+import { withNewNames, withOwnSchedules } from "./renamed.ts";
 import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
 import { parseAmount } from "./units.ts";
 import { fromYaml, toYaml } from "./yaml.ts";
@@ -194,9 +194,10 @@ export class Diary {
   /** Plans, in the words the packs use now. */
   private async plans(): Promise<StoredPlan[]> {
     const { packs } = await this.allPacks();
-    return (await this.outside.store.plans()).map(({ revision, plan }) => {
+    return (await this.outside.store.plans()).map(({ revision, plan: stored }) => {
+      const plan = withOwnSchedules(stored);
       const definitions = definitionsFor(plan.packs.filter((pin) => packs.some((p) => p.id === pin)), packs);
-      return { revision, plan: { ...plan, sessions: plan.sessions.map((s) => withNewNames(s, definitions)) } };
+      return { revision, plan: plan.sessions ? { ...plan, sessions: plan.sessions.map((s) => withNewNames(s, definitions)) } : plan };
     });
   }
 
@@ -217,14 +218,14 @@ export class Diary {
     const context: PlanContext = {
       said, current, saved, definitions, dimensions: spec.dimensions, pins,
       aliases: (await store.aliases()).filter((a) => definitions.exercise(a.exercise)), today: dateIn(this.now(), timeZone),
-      taken: (await store.plans()).map((p) => p.plan.plan),
+      others: (await this.plans()).map((p) => p.plan).filter((p) => p.plan !== current?.plan),
       logged: saved ? (await store.sessions(200)).flatMap((s): Logged[] => (s.session.planned ? [{ planned: s.session.planned, date: s.session.start.slice(0, 10), id: s.id }] : [])) : [],
     };
     return this.askTwice<PlanAnswer | ChangeAnswer, PlanDraft>(saved ? ChangeAnswer : PlanAnswer,
       (previous) => model.complete({ system: planSystemPrompt(context), user: planUserPrompt(context, previous), schema: planSchema(saved) }), (answer) => {
         const draft = toPlanDraft(answer, context);
         // A plan that waits for an answer may have no sessions yet.
-        if (draft.plan.sessions.length) draft.problems.push(...this.checkPlan(draft.plan, packs));
+        if (sessionsOf(draft.plan).length) draft.problems.push(...this.checkPlan(draft.plan, packs));
         return draft;
       });
   }

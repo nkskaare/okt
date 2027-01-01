@@ -3,6 +3,7 @@ import { Definitions } from "./definitions.ts";
 import { intervalTable, recordingFile } from "./recordings.ts";
 import { shareOf } from "./load.ts";
 import { flatPlanned } from "./planned.ts";
+import { sessionsOf } from "./plans.ts";
 import { flatEntries } from "./sets.ts";
 import { dimensionOf } from "./units.ts";
 import { toYaml } from "./yaml.ts";
@@ -91,7 +92,15 @@ export function exportDiary({ specVersion, logs, sessions, measurements, recordi
 
   for (const plan of plans) {
     const { keep } = keeper(plan.packs);
-    for (const s of plan.sessions) {
+    for (const goal of plan.goals ?? []) {
+      if (goal.exercise === undefined) {
+        usedDimensions.add(goal.dimension);
+        continue;
+      }
+      keep("exercises", goal.exercise);
+      for (const v of Object.values(goal.target)) if (typeof v === "object" && v.scale) keep("scales", v.scale);
+    }
+    for (const s of sessionsOf(plan)) {
       if (s.duration !== undefined) usedDimensions.add("time");
       if (s.effort !== undefined) usedDimensions.add("effort");
       for (const { entry } of flatPlanned(s.entries)) {
@@ -151,7 +160,7 @@ ${logBlocks.map(fence).join("\n\n") || "Nothing has been logged yet."}
 
 ${plans.length ? `## Plans
 
-What the person means to do. It is not what they did. Day 1 is \`start\`, and with \`repeat_every\` the days start over. A plan without \`days\` has sessions to do in turn. \`from\` and \`to\` are a range, both included, and one of them alone is at least or at most.
+What the person means to do. It is not what they did. Day 1 is \`start\`, and \`end\` is the last day, as a day number or a date. Without \`end\` the plan goes on. Each session has its own schedule: \`weekdays\` is every week, \`days\` is once on each of those days, with \`every\` also each time that many days later, and \`date\` is once. Sessions without any of these are done in turn. Plans may overlap. \`blocks\` are other plans, done in order. \`goals\` are what the person wants to reach. \`from\` and \`to\` are a range, both included, and one of them alone is at least or at most.
 
 ${plans.map((p) => fence(toYaml(p))).join("\n\n")}
 

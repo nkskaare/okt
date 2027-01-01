@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { Check, Pencil, Trash2 } from "lucide-react";
+import { Check, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { Line } from "../src/core/interpret.ts";
-import { asId, dateOf, freeId } from "../src/core/plans.ts";
+import { asId, clashes, contentsOf, dateOf, freeId, isInTurn, lastDate, sessionsOf, WEEKDAYS, withSessions, type Occurrence, type Schedule } from "../src/core/plans.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget, type Target } from "../src/core/targets.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
-import type { Dimensions, Effort, Field, Plan, PlanEntry, PlanExerciseEntry, PlannedSet, PlanSession, Range, Value } from "../src/core/types.ts";
+import type { Dimensions, Effort, Field, Plan, PlanEntry, PlanExerciseEntry, PlannedSet, PlanSession, Range, Value, Weekday } from "../src/core/types.ts";
 import { dimensionOf } from "../src/core/units.ts";
 import { api, type Overview } from "./api.ts";
 import { AddExercise, CHIP, Labelled, replaceAt, withKey } from "./Editor.tsx";
@@ -146,32 +146,73 @@ export function PlanSessionEditor({ session, onChange, rename, days, ...shared }
 }
 
 const weekday = (date: string, style: "short" | "long" = "short") => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: style, timeZone: "UTC" });
-/** Without a start, day 1 is taken for a Monday. */
-const firstDay = (plan: Plan) => plan.start ?? mondayOf(today());
-export function daysText(plan: Plan, { days }: PlanSession): string {
+const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+/** Any Monday, for the names of weekdays. */
+const MONDAY = "2024-01-01";
+export const weekdayName = (w: Weekday, style: "short" | "long" = "short") => weekday(addDays(MONDAY, WEEKDAYS.indexOf(w)), style);
+
+/** When a session is done: "Mon, Thu" or "Every 3 days from day 3". */
+export function whenText(plan: Plan, { weekdays, days, every, date: fixed }: PlanSession): string {
+  if (weekdays) return weekdays.map((w) => weekdayName(w)).join(", ");
+  if (fixed !== undefined) return date(fixed);
   if (!days) return "In turn";
-  if (plan.repeat_every === 7) return days.map((d) => weekday(addDays(firstDay(plan), d - 1))).join(", ");
-  if (days.length > 6) return `${days.length} times`;
-  if (!plan.start) return `Day ${days.join(", ")}`;
-  return days.map((d) => new Date(`${dateOf(plan, d)}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })).join(", ");
+  const on = (d: number) => (plan.start ? date(dateOf(plan, d)) : `day ${d}`);
+  if (every) return `${every === 1 ? "Every day" : every === 7 ? "Every week" : every === 14 ? "Every other week" : `Every ${every} days`}, from ${days.map(on).join(" and ")}`;
+  return days.length > 6 ? `${days.length} times, the last ${on(days.at(-1)!)}` : title(days.map(on).join(", "));
 }
 
-function DaysInput({ plan, session, onChange }: { plan: Plan; session: PlanSession; onChange(days: number[] | undefined): void }) {
+type When = "weekdays" | "days" | "date" | "turn";
+const whenOf = (s: PlanSession): When => (s.weekdays ? "weekdays" : s.days ? "days" : s.date !== undefined ? "date" : "turn");
+/** The forms a schedule can have. They exclude each other. */
+function ScheduleInput({ session, onChange }: { session: PlanSession; onChange(session: PlanSession): void }) {
+  const [when, setWhen] = useState<When>(isInTurn(session) && /^session(_\d+)?$/.test(session.id) ? "weekdays" : whenOf(session));
   const [text, setText] = useState<string | null>(null);
-  const days = session.days ?? [];
-  if (plan.repeat_every === 7) {
-    return (
-      <div role="group" aria-label="Days"><span className="block text-xs text-muted">Days</span>
-        <div className="mt-1 flex flex-wrap gap-1.5">{[1, 2, 3, 4, 5, 6, 7].map((d) => (
-          <button key={d} type="button" aria-pressed={days.includes(d)} aria-label={weekday(addDays(firstDay(plan), d - 1), "long")} className={cx(CHIP, days.includes(d) ? "border-accent bg-accent text-on-accent" : "border-line bg-transparent text-muted")}
-            onClick={() => { const next = days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b); onChange(next.length ? next : undefined); }}>{weekday(addDays(firstDay(plan), d - 1))}</button>
-        ))}</div>
-      </div>
-    );
-  }
+  const { weekdays = [], days = [], every, date: fixed } = session;
+  const set = (schedule: Schedule) => onChange({ ...contentsOf(session), ...schedule } as PlanSession);
+  const setDays = (next: number[], again = every) => set(next.length ? { days: next, ...(again && { every: again }) } : {});
   return (
-    <Labelled label="Days in the plan, or nothing to do it in turn"><input inputMode="numeric" placeholder="1, 4, 8" value={text ?? days.join(", ")} onBlur={() => setText(null)}
-      onChange={(e) => { setText(e.target.value); const next = [...new Set((e.target.value.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b); onChange(next.length ? next : undefined); }} /></Labelled>
+    <div className="grid gap-3" role="group" aria-label="Schedule">
+      <div className={fieldGrid}>
+        <Labelled label="When"><select value={when} onChange={(e) => { setWhen(e.target.value as When); setText(null); set({}); }}>
+          <option value="weekdays">Every week</option><option value="days">Days in the plan</option><option value="date">On one date</option><option value="turn">In turn</option>
+        </select></Labelled>
+        {when === "days" && (
+          <>
+            <Labelled label="Days, where 1 is the first"><input inputMode="numeric" placeholder="1, 4, 8" value={text ?? days.join(", ")} onBlur={() => setText(null)}
+              onChange={(e) => { setText(e.target.value); setDays([...new Set((e.target.value.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0))].sort((a, b) => a - b)); }} /></Labelled>
+            <Labelled label="Again every … days"><input inputMode="numeric" placeholder="Never" value={every ?? ""} disabled={!days.length} onChange={(e) => {
+              const again = Number(e.target.value.replace(/\D/g, ""));
+              set({ days, ...(again && { every: again }) });
+            }} /></Labelled>
+          </>
+        )}
+        {when === "date" && <Labelled label="Date"><input type="date" value={fixed ?? ""} onChange={(e) => set(e.target.value ? { date: e.target.value } : {})} /></Labelled>}
+      </div>
+      {when === "weekdays" && (
+        <div className="flex flex-wrap gap-1.5">{WEEKDAYS.map((w) => (
+          <button key={w} type="button" aria-pressed={weekdays.includes(w)} aria-label={weekdayName(w, "long")} className={cx(CHIP, weekdays.includes(w) ? "border-accent bg-accent text-on-accent" : "border-line bg-transparent text-muted")}
+            onClick={() => { const next = WEEKDAYS.filter((x) => (x === w) !== weekdays.includes(x)); set(next.length ? { weekdays: next } : {}); }}>{weekdayName(w)}</button>
+        ))}</div>
+      )}
+      {when !== "turn" && isInTurn(session) && <p className={hint}>Until you choose a day, it is done in turn.</p>}
+    </div>
+  );
+}
+
+/** Hard sessions too close to each other, in any of the plans. Nothing is stopped by it. */
+export function Clashes({ plans, from, to }: { plans: Plan[]; from: string; to: string }) {
+  const found = clashes(plans, from, to);
+  if (!found.length) return null;
+  const name = ({ plan, session }: Occurrence) => `${title(session.id)}${plans.length > 1 ? ` (${words(plan.plan)})` : ""}`;
+  const day = (d: string) => `${weekday(d)} ${date(d)}`;
+  return (
+    <div className={cx(notice, "text-sm")} role="note" aria-label="Clashes">
+      <ul className="grid gap-1">{found.slice(0, 4).map(({ first, second }, i) => (
+        <li key={i} className="flex items-start gap-1.5"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{first.date === second.date ? `Two hard sessions on ${day(first.date)}: ${name(first)} and ${name(second)}.` : `Two hard sessions in a row: ${name(first)} on ${day(first.date)} and ${name(second)} on ${day(second.date)}.`}</span></li>
+      ))}</ul>
+      {found.length > 4 && <p className="mt-1">And {found.length - 4} more.</p>}
+    </div>
   );
 }
 
@@ -181,7 +222,7 @@ export interface OpenPlan extends PlanDraft {
   said: Line[];
 }
 export const blankPlan = (pins: string[]): OpenPlan => ({
-  plan: { plan: "plan", version: "0.1", packs: pins, start: mondayOf(today()), repeat_every: 7, sessions: [] }, questions: [], problems: [], unsaid: [], said: [],
+  plan: { plan: "plan", version: "0.1", packs: pins, start: mondayOf(today()), sessions: [] }, questions: [], problems: [], unsaid: [], said: [],
 });
 
 export function PlanReview({ open, setOpen, overview, definitions, busy, run, onSave }: {
@@ -194,19 +235,21 @@ export function PlanReview({ open, setOpen, overview, definitions, busy, run, on
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   /** Sessions that logs may refer to keep their names. */
-  const [fixed] = useState(() => (isNew ? [] : plan.sessions.map((s) => s.id)));
+  const [fixed] = useState(() => (isNew ? [] : plan.sessions?.map((s) => s.id) ?? []));
   const change = (next: Plan) => setOpen({ ...open, plan: next, problems: [] });
-  const setSessions = (sessions: PlanSession[]) => change({ ...plan, sessions });
+  const setSessions = (sessions: PlanSession[]) => change(withSessions(plan, sessions));
+  const sessions = sessionsOf(plan);
   const taken = overview.plans.map((p) => p.plan.plan);
-  const dated = plan.sessions.some((s) => s.days);
+  const dated = sessions.some((s) => !isInTurn(s));
+  const others = overview.plans.map((p) => p.plan).filter((p) => p.plan !== plan.plan);
   const say = (what: string) => run("Reading", async () => {
     const said: Line[] = [...open.said, ...questions.map((q) => ({ from: "app" as const, text: q })), { from: "user", text: what }];
-    setOpen({ ...await api.interpretPlan(said, plan.sessions.length ? plan : undefined), said });
+    setOpen({ ...await api.interpretPlan(said, sessions.length ? plan : undefined), said });
     setText("");
     setEditing(null);
   });
   const box = isNew && overview.model && <MessageBox text={text} setText={setText} onText={say} busy={busy} run={run} canRecord={overview.transcriber !== null && canListen()} placeholder={questions.length ? "Answer here" : "Say what to change or add"} />;
-  const add = () => { setSessions([...plan.sessions, { id: freeId("session", plan.sessions.map((s) => s.id)) }]); setEditing(plan.sessions.length); };
+  const add = () => { setSessions([...sessions, { id: freeId("session", sessions.map((s) => s.id)) }]); setEditing(sessions.length); };
   const save = () => run("Saving", async () => { await onSave(plan, revision); setOpen(null); });
   const monday = mondayOf(today());
   return (
@@ -217,40 +260,40 @@ export function PlanReview({ open, setOpen, overview, definitions, busy, run, on
       {open.unsaid.length > 0 && <details className={notice}><summary className="text-warning!">{open.unsaid.length === 1 ? "One number is" : `${open.unsaid.length} numbers are`} the AI's, not yours. Check {open.unsaid.length === 1 ? "it" : "them"}.</summary><ul className="list-disc pl-5">{open.unsaid.map((u) => <li key={u}>{u}</li>)}</ul></details>}
       <div className={fieldGrid}>
         {isNew && <Labelled label="Name"><input value={name} placeholder="Winter base" onChange={(e) => { setName(e.target.value); change({ ...plan, plan: freeId(asId(e.target.value) || "plan", taken) }); }} /></Labelled>}
-        <Labelled label="Repeats"><select value={plan.repeat_every ?? ""} onChange={(e) => change(withKey(plan, "repeat_every", e.target.value ? Number(e.target.value) : undefined))}>
-          <option value="7">Every week</option><option value="">No</option>{plan.repeat_every && plan.repeat_every !== 7 && <option value={plan.repeat_every}>Every {plan.repeat_every} days</option>}
-        </select></Labelled>
         <Labelled label="Starts"><input type="date" value={plan.start ?? ""} onChange={(e) => change(withKey(plan, "start", e.target.value))} /></Labelled>
+        <Labelled label="Ends, if it does"><input type="date" value={lastDate(plan) ?? ""} onChange={(e) => change(withKey(plan, "end", e.target.value))} /></Labelled>
       </div>
+      {typeof plan.end === "number" && <p className={hint}>It lasts {plan.end % 7 === 0 ? `${plan.end / 7} ${plan.end === 7 ? "week" : "weeks"}` : `${plan.end} days`}, also if it starts another day.</p>}
       {dated && !plan.start && (
         <div className="flex flex-wrap items-center gap-2"><p className={notice}>Choose when it starts, to see it in your weeks.</p>
           <button onClick={() => change({ ...plan, start: monday })}>This week</button><button onClick={() => change({ ...plan, start: addDays(monday, 7) })}>Next week</button></div>
       )}
       <Labelled label="What it is for"><textarea rows={2} value={plan.description ?? ""} onChange={(e) => change(withKey(plan, "description", e.target.value))} /></Labelled>
-      <section className={section} aria-label="Sessions">
+      <Clashes plans={[plan, ...others]} from={plan.start && plan.start > today() ? plan.start : today()} to={addDays(plan.start && plan.start > today() ? plan.start : today(), 27)} />
+      {plan.blocks ? <p>Made of {plan.blocks.map((b) => title(b)).join(", ")}, in that order. Each is a plan of its own.</p> : <section className={section} aria-label="Sessions">
         <h2>Sessions</h2>
-        {!plan.sessions.length && <p className="text-muted">None yet.</p>}
-        {plan.sessions.map((s, i) => (
+        {!sessions.length && <p className="text-muted">None yet.</p>}
+        {sessions.map((s, i) => (
           <article key={i} className="grid gap-2 border-b border-line pb-4">
             <header className={heading}>
-              <div><h3>{/^session(_\d+)?$/.test(s.id) ? "Session" : title(s.id)}</h3><p className={hint}>{[daysText(plan, s), planFacts(s, dimensions)].filter(Boolean).join(" · ")}</p></div>
+              <div><h3>{/^session(_\d+)?$/.test(s.id) ? "Session" : title(s.id)}</h3><p className={hint}>{[whenText(plan, s), planFacts(s, dimensions)].filter(Boolean).join(" · ")}</p></div>
               <div className="whitespace-nowrap text-muted">
-                <IconButton icon={Trash2} size={18} label={`Remove ${title(s.id)}`} onClick={() => { setSessions(replaceAt(plan.sessions, i, null)); setEditing(null); }} />
+                <IconButton icon={Trash2} size={18} label={`Remove ${title(s.id)}`} onClick={() => { setSessions(replaceAt(sessions, i, null)); setEditing(null); }} />
                 {editing === i ? <IconButton icon={Check} className="text-accent" label={`Done with ${title(s.id)}`} onClick={() => setEditing(null)} /> : <IconButton icon={Pencil} size={18} label={`Edit ${title(s.id)}`} onClick={() => setEditing(i)} />}
               </div>
             </header>
             {editing === i ? (
-              <PlanSessionEditor session={s} definitions={definitions} dimensions={dimensions} onChange={(next) => setSessions(replaceAt(plan.sessions, i, next))}
-                rename={fixed.includes(s.id) ? undefined : (n) => freeId(asId(n) || "session", plan.sessions.filter((x) => x !== s).map((x) => x.id))}
-                days={<DaysInput plan={plan} session={s} onChange={(days) => setSessions(replaceAt(plan.sessions, i, withKey(s, "days", days)))} />} />
+              <PlanSessionEditor session={s} definitions={definitions} dimensions={dimensions} onChange={(next) => setSessions(replaceAt(sessions, i, next))}
+                rename={fixed.includes(s.id) ? undefined : (n) => freeId(asId(n) || "session", sessions.filter((x) => x !== s).map((x) => x.id))}
+                days={<ScheduleInput session={s} onChange={(next) => setSessions(replaceAt(sessions, i, next))} />} />
             ) : <>{s.notes && <em className="text-sm">{s.notes}</em>}{s.entries && <Entries<PlanExerciseEntry> entries={s.entries} definitions={definitions} dimensions={dimensions} />}</>}
           </article>
         ))}
         <button className="justify-self-start" onClick={add}>Add a session</button>
-      </section>
+      </section>}
       {!questions.length && box}
       <div className="flex flex-wrap gap-2">
-        <button className={questions.length ? undefined : primary} disabled={!!busy || !plan.sessions.length} onClick={save}>{busy === "Saving" ? "Saving…" : "Save plan"}</button>
+        <button className={questions.length ? undefined : primary} disabled={!!busy || (!sessions.length && !plan.blocks)} onClick={save}>{busy === "Saving" ? "Saving…" : "Save plan"}</button>
         <button disabled={!!busy} onClick={() => confirm(isNew ? "Throw away this plan?" : "Drop your changes?") && setOpen(null)}>{isNew ? "Discard" : "Cancel"}</button>
       </div>
     </main>

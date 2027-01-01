@@ -27,7 +27,7 @@ const Interpret = z.object({
   logId: z.string().optional(),
 });
 
-const plan = z.looseObject({ plan: z.string(), packs: z.array(z.string()), sessions: z.array(z.looseObject({ id: z.string() })) }).transform((p) => p as unknown as Plan);
+const plan = z.looseObject({ plan: z.string(), packs: z.array(z.string()), sessions: z.array(z.looseObject({ id: z.string() })).optional(), blocks: z.array(z.string()).optional() }).transform((p) => p as unknown as Plan);
 
 const Readings = z.object({
   measurements: z.array(z.strictObject({ at: z.string(), dimension: z.string(), value: z.number(), unit: z.string().optional(), source: z.string().optional() })).min(1).max(1000),

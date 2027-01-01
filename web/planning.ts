@@ -24,7 +24,7 @@ export interface Planned {
 export function plannedFor(plans: StoredPlan[], logged: Logged[], date: string): Planned[] {
   const dated: Item[] = agenda(plans.map((p) => p.plan), logged, date, date);
   return [...dated, ...plans.flatMap(({ plan }) => {
-    const session = !plan.start || plan.start <= date ? nextInTurn(plan, logged) : null;
+    const session = nextInTurn(plan, logged, date);
     return session ? [{ plan, session }] : [];
   })];
 }

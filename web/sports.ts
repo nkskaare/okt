@@ -55,9 +55,9 @@ export function suggestSports(text: string, logged: string[]): Suggestions {
   return { matches, meant: matches.length ? null : close[0]?.sport ?? null, isNew: !matches.length && !close.length };
 }
 
-/** Icons a sport can have, by their name in Lucide. */
+/** Icons a sport can have, by their name in Lucide or in icons.ts. */
 export const SPORT_ICONS = [
-  "person-running", "person-walking", "footprints", "sport-shoe", "person-cycling", "person-swimming", "waves", "ball-wave", "kayak", "sailboat", "big-wave",
+  "person-running", "person-walking", "footprints", "sport-shoe", "person-cycling", "person-swimming", "person-cross-country-skiing", "person-skiing", "person-climbing", "waves", "ball-wave", "kayak", "sailboat", "big-wave",
   "dumbbell", "biceps-flexed", "weight", "zap", "flame", "timer", "heart-pulse", "mountain", "mountain-snow", "snowflake", "cable-car", "ice-skate", "trees", "tent-tree", "route",
   "football", "goal", "rugby-ball", "volleyball", "basketball", "baseball", "tennis-ball", "table-tennis", "golf-ball", "bowling",
   "boxing-glove", "hand-fist", "swords", "bow-arrow", "target", "person-arms-spread", "flower", "music", "fishing-rod", "trophy", "activity",
@@ -71,15 +71,18 @@ const STEMS: [SportIconName, string][] = [
   ["volleyball", "volley beach_volley sandvolley"],
   ["ball-wave", "water_polo vannpolo"],
   ["ice-skate", "skating figure_skat speed_skat rollerblad inline ice_hockey ishockey skøyt"],
-  ["mountain-snow", "alpin downhill_ski ski_tour backcountry slalom telemark toppt freeride randon"],
-  ["snowflake", "x_country cross_country_ski ski skiing snowboard langrenn biathlon skiskyting"],
+  ["mountain-snow", "ski_tour backcountry toppt randon"],
+  ["person-skiing", "alpin downhill_ski slalom telemark freeride"],
+  ["snowflake", "snowboard"],
+  ["person-cross-country-skiing", "x_country cross_country_ski ski skiing roller_ski rulleski langrenn biathlon skiskyting"],
   ["route", "orienteer orienter"],
   ["person-cycling", "cycl bike biking spinning sykl sykkel mtb"],
   ["person-swimming", "swim svøm"],
   ["kayak", "kayak canoe paddl row rowing packraft kajakk kano padl ro roing romaskin"],
   ["big-wave", "surf kitesurf windsurf wakeboard"],
   ["sailboat", "sail seil"],
-  ["mountain", "climb boulder mountaineer klatr buldr tindeb"],
+  ["mountain", "mountaineer tindeb"],
+  ["person-climbing", "climb boulder klatr buldr"],
   ["person-running", "run jog løp triathlon triatlon"],
   ["footprints", "hik trek backpack fottur tur fjelltur"],
   ["person-walking", "walk gå gange"],

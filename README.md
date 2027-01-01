@@ -305,4 +305,4 @@ Follow the newest form only, without support for the old one. Shares of body wei
 
 ## Licence
 
-[AGPL-3.0](LICENSE). If you run a changed version that others can use, you must offer them its source code. The specification has its own licence, MIT.
+[AGPL-3.0](LICENSE). If you run a changed version that others can use, you must offer them its source code. The specification has its own licence, MIT, and so do two icons in `web/icons.ts`.

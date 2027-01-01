@@ -30,10 +30,12 @@ test("one spelling is stored", () => {
 test("a sport gets an icon from its name, whatever it is called", () => {
   const icons = (...sports: string[]) => sports.map((s) => iconOf(s));
   expect(icons("running", "Trail running", "løping", "strength", "football", "American football", "table tennis", "x_country_skiing", "skiing", "ski touring")).toEqual(
-    ["person-running", "person-running", "person-running", "dumbbell", "football", "rugby-ball", "table-tennis", "snowflake", "snowflake", "mountain-snow"]);
+    ["person-running", "person-running", "person-running", "dumbbell", "football", "rugby-ball", "table-tennis", "person-cross-country-skiing", "person-cross-country-skiing", "mountain-snow"]);
   expect(icons("rowing", "boxing", "kickboxing", "bikram yoga", "skateboarding", "growing", "underwater chess", "constructor")).toEqual(
     ["kayak", "boxing-glove", "boxing-glove", "person-arms-spread", "activity", "activity", "activity", "activity"]);
   expect(iconOf("Trail Running", { trail_running: "trees" })).toBe("trees");
+  expect(icons("climbing", "bouldering", "klatring", "mountaineering", "alpine_skiing", "slalom", "langrenn", "rulleski", "snowboarding")).toEqual(
+    ["person-climbing", "person-climbing", "person-climbing", "mountain", "person-skiing", "person-skiing", "person-cross-country-skiing", "person-cross-country-skiing", "snowflake"]);
   // An icon this version does not have.
   expect(iconOf("running", { running: "gone" })).toBe("person-running");
 });

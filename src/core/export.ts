@@ -160,7 +160,7 @@ ${logBlocks.map(fence).join("\n\n") || "Nothing has been logged yet."}
 
 ${plans.length ? `## Plans
 
-What the person means to do. It is not what they did. Day 1 is \`start\`, and \`end\` is the last day, as a day number or a date. Without \`end\` the plan goes on. Each session has its own schedule: \`weekdays\` is every week, \`days\` is once on each of those days, with \`every\` also each time that many days later, and \`date\` is once. Sessions without any of these are done in turn. Plans may overlap. \`blocks\` are other plans, done in order. \`goals\` are what the person wants to reach. \`from\` and \`to\` are a range, both included, and one of them alone is at least or at most.
+What the person means to do. It is not what they did. Day 1 is \`start\`, and \`end\` is the last day, as a day number or a date. Without \`end\` the plan goes on. Each session has its own schedule: \`weekdays\` is every week, \`days\` is once on each of those days, with \`every\` also each time that many days later, and \`date\` is once. \`except\` lists dates a repeating session is skipped, known beforehand, where a range includes both ends. Sessions without any of these are done in turn. Plans may overlap. \`blocks\` are other plans, done in order. \`goals\` are what the person wants to reach. \`from\` and \`to\` are a range, both included, and one of them alone is at least or at most.
 
 ${plans.map((p) => fence(toYaml(p))).join("\n\n")}
 

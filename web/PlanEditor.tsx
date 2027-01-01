@@ -3,7 +3,7 @@ import { Check, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 import type { Definitions } from "../src/core/definitions.ts";
 import type { Line } from "../src/core/interpret.ts";
-import { asId, clashes, contentsOf, dateOf, freeId, isInTurn, lastDate, sessionsOf, WEEKDAYS, withSessions, type Occurrence, type Schedule } from "../src/core/plans.ts";
+import { asId, clashes, contentsOf, dateOf, freeId, isInTurn, except as skipping, lastDate, rangeOf, repeats, sessionsOf, WEEKDAYS, withSessions, type Exception, type Occurrence, type Schedule } from "../src/core/plans.ts";
 import { formatLevels, formatTarget, parseLevels, parseTarget, type Target } from "../src/core/targets.ts";
 import { addDays, mondayOf } from "../src/core/time.ts";
 import type { Dimensions, Effort, Field, Plan, PlanEntry, PlanExerciseEntry, PlannedSet, PlanSession, Range, Value, Weekday } from "../src/core/types.ts";
@@ -151,8 +151,14 @@ const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefi
 const MONDAY = "2024-01-01";
 export const weekdayName = (w: Weekday, style: "short" | "long" = "short") => weekday(addDays(MONDAY, WEEKDAYS.indexOf(w)), style);
 
-/** When a session is done: "Mon, Thu" or "Every 3 days from day 3". */
-export function whenText(plan: Plan, { weekdays, days, every, date: fixed }: PlanSession): string {
+const exceptionText = (e: Exception) => (typeof e === "string" ? date(e) : `${date(e.from)} – ${date(e.to)}`);
+/** When a session is done: "Mon, Thu, except Feb 4" or "Every 3 days from day 3". */
+export function whenText(plan: Plan, session: PlanSession): string {
+  const ahead = (session.except ?? []).filter((e) => rangeOf(e).to >= today());
+  const skipped = ahead.length > 3 ? [...ahead.slice(0, 2).map(exceptionText), `${ahead.length - 2} more`] : ahead.map(exceptionText);
+  return [rhythmText(plan, session), skipped.length && `except ${skipped.join(", ")}`].filter(Boolean).join(", ");
+}
+function rhythmText(plan: Plan, { weekdays, days, every, date: fixed }: PlanSession): string {
   if (weekdays) return weekdays.map((w) => weekdayName(w)).join(", ");
   if (fixed !== undefined) return date(fixed);
   if (!days) return "In turn";
@@ -168,7 +174,8 @@ function ScheduleInput({ session, onChange }: { session: PlanSession; onChange(s
   const [when, setWhen] = useState<When>(isInTurn(session) && /^session(_\d+)?$/.test(session.id) ? "weekdays" : whenOf(session));
   const [text, setText] = useState<string | null>(null);
   const { weekdays = [], days = [], every, date: fixed } = session;
-  const set = (schedule: Schedule) => onChange({ ...contentsOf(session), ...schedule } as PlanSession);
+  const [away, setAway] = useState({ from: "", to: "" });
+  const set = (schedule: Schedule) => onChange({ ...contentsOf(session), ...schedule, ...(session.except && (schedule.weekdays || schedule.every) && { except: session.except }) } as PlanSession);
   const setDays = (next: number[], again = every) => set(next.length ? { days: next, ...(again && { every: again }) } : {});
   return (
     <div className="grid gap-3" role="group" aria-label="Schedule">
@@ -193,6 +200,18 @@ function ScheduleInput({ session, onChange }: { session: PlanSession; onChange(s
           <button key={w} type="button" aria-pressed={weekdays.includes(w)} aria-label={weekdayName(w, "long")} className={cx(CHIP, weekdays.includes(w) ? "border-accent bg-accent text-on-accent" : "border-line bg-transparent text-muted")}
             onClick={() => { const next = WEEKDAYS.filter((x) => (x === w) !== weekdays.includes(x)); set(next.length ? { weekdays: next } : {}); }}>{weekdayName(w)}</button>
         ))}</div>
+      )}
+      {repeats(session) && (
+        <div className="grid gap-2" role="group" aria-label="Skipped dates">
+          {session.except && <ul className="flex flex-wrap gap-1.5">{session.except.map((e, i) => (
+            <li key={i} className={cx(CHIP, "flex items-center gap-1 border border-line text-sm")}>Not {exceptionText(e)}<button type="button" className="border-transparent bg-transparent px-1 py-0" aria-label={`Do not skip ${exceptionText(e)}`} onClick={() => onChange(withKey(session, "except", session.except!.length > 1 ? session.except!.filter((x) => x !== e) : undefined))}>×</button></li>
+          ))}</ul>}
+          <div className={fieldGrid}>
+            <Labelled label="Skip from"><input type="date" value={away.from} onChange={(e) => setAway({ ...away, from: e.target.value })} /></Labelled>
+            <Labelled label="To, if more days"><input type="date" min={away.from} value={away.to} onChange={(e) => setAway({ ...away, to: e.target.value })} /></Labelled>
+            <button type="button" disabled={!away.from || (!!away.to && away.to < away.from)} onClick={() => { onChange(skipping(session, away.from, away.to || away.from)); setAway({ from: "", to: "" }); }}>Skip</button>
+          </div>
+        </div>
       )}
       {when !== "turn" && isInTurn(session) && <p className={hint}>Until you choose a day, it is done in turn.</p>}
     </div>

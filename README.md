@@ -111,15 +111,9 @@ Goals and blocks from a plan file are kept and shown, but are so far only change
 
 Every change edits the plan document itself, which you find under **The document**.
 
-#### Skipping one time
+When a session that repeats is skipped once, the date goes in its `except`. When it is moved once, the new day is a session of its own with a `date`. **Going away?** skips a period in all your plans, and you can see and remove skipped dates under **Edit plan**. A session you simply missed is left as it was, so the plan can be compared with what you did.
 
-The format has no way to skip or move a single time of a session that repeats. This is how the app does it, in `src/core/plans.ts`:
-
-- The session that changes loses `weekdays` or `every`, and gets every day it is done on listed in `days`, without the one that is skipped. It is written out until the plan ends, or for a year if it has no end. Other sessions are not touched.
-- It keeps its ID, so what was logged from it still belongs to it.
-- A session added once, or changed only once, becomes a session of its own with a `date`.
-
-What this loses: the session no longer repeats, stops after a year in a plan without an end, and follows the start instead of its weekday. A list of exceptions on the session, such as `except: ["2027-02-04"]`, would avoid all of it. A move is then an exception and a session with a `date`.
+If you move a session to another day every time, a single skipped date moves with it, while a period stays put. If you move everything after a date and the rhythm of a session changes, such as every third day moved by one, it becomes a new session from then on.
 
 ### When a set was finished
 

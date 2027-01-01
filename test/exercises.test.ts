@@ -28,3 +28,14 @@ test("exercises for the sport come first", () => {
   expect(found("", "Strength")[0]).toBe("core/wide_pull_up");
   expect(found("")).toHaveLength(8);
 });
+
+test("other names from the pack are found, after an exercise that is called just that", () => {
+  const gym = [{ pack: "core", version: "0.1", exercises: {
+    romanian_deadlift: { description: "Bend at the hips.", say: { words: ["RDL"] }, fields: { reps: "count" } }, farmers_carry: { say: { words: ["farmer's walk"] }, fields: { load: "mass" } },
+    machine_press: { say: { words: ["chest press"] }, fields: { reps: "count" } }, chest_press: { fields: { reps: "count" } },
+  } }] as unknown as Pack[];
+  const ids = (text: string) => suggestExercises(text, gym).map((e) => e.id);
+  expect(ids("rdl")).toEqual(["core/romanian_deadlift"]);
+  for (const text of ["farmers walk", "farmer’s walk", "farmer walk"]) expect(ids(text)).toEqual(["core/farmers_carry"]);
+  expect(ids("chest press")).toEqual(["core/chest_press", "core/machine_press"]);
+});

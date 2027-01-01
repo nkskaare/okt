@@ -8,8 +8,9 @@ import { AmountInput, Labelled } from "./Editor.tsx";
 import { dimensionName, showDay } from "./show.ts";
 import { Entries, Facts } from "./Summary.tsx";
 import { IconButton } from "./IconButton.tsx";
+import { installedOnIos } from "./installed.ts";
 import { sportName } from "./sports.ts";
-import { cx, fields, heading, notice, page } from "./ui.ts";
+import { cx, fields, heading, notice, page, quiet } from "./ui.ts";
 
 export type Run = (what: string, action: () => Promise<void>) => Promise<void>;
 
@@ -22,7 +23,7 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit, onReading }: 
   useEffect(() => void run("Loading", reload), [run, reload]);
   return (
     <main className={cx(page, "max-w-184")}>
-      <div className={heading}><h1>Logs</h1><a href="/api/export" download>Export for an AI</a></div>
+      <div className={heading}><h1>Logs</h1><Export run={run} /></div>
       {overview.changedPacks.length > 0 && (
         <p className={notice}>The spec changed {overview.changedPacks.join(", ")} after you logged with it. Your diary keeps using the version it was logged with.</p>
       )}
@@ -37,6 +38,25 @@ export function Logs({ overview, definitionsOf, busy, run, onEdit, onReading }: 
       <Readings overview={overview} busy={busy} run={run} onChanged={onReading} />
     </main>
   );
+}
+
+/** An app on the iPhone's Home Screen can show a download without a way back or a way to save it, so there it is shared instead. */
+function Export({ run }: { run: Run }) {
+  const [file, setFile] = useState<File | null>(null);
+  const share = () => run("Exporting", async () => {
+    const files = [file ?? await api.exported()];
+    try {
+      await navigator.share({ files });
+      setFile(null);
+    } catch (e) {
+      const { name } = e as Error;
+      // Sharing must follow soon after a tap, and making the file took too long.
+      if (name === "NotAllowedError") setFile(files[0]!);
+      else if (name !== "AbortError") throw e;
+    }
+  });
+  return installedOnIos ? <button className={quiet} onClick={() => void share()}>{file ? "Ready. Tap to share" : "Export for an AI"}</button>
+    : <a href="/api/export" download>Export for an AI</a>;
 }
 
 /** What people measure outside a session. The server accepts any numeric dimension. */

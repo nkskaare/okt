@@ -8,6 +8,7 @@ import { iconOf, SPORT_ICONS, sportId, sportName } from "./sports.ts";
 import { AmountInput, Labelled } from "./Editor.tsx";
 import { showDay, title, words } from "./show.ts";
 import { ThemePicker } from "./ThemePicker.tsx";
+import { canAddToHomeScreen } from "./installed.ts";
 import type { Run } from "./Logs.tsx";
 import { canListen } from "./voice.ts";
 import { cx, fields, hint, notice, page, primary, quiet, section } from "./ui.ts";
@@ -26,6 +27,12 @@ export function Settings(props: Props) {
   return (
     <main className={cx(page, "grid max-w-184 grid-cols-1 gap-8")}>
       <h1>Settings</h1>
+      {canAddToHomeScreen && (
+        <section className={section}>
+          <h2>Use it as an app</h2>
+          <p className={hint}>Tap Share in the browser, then <strong>Add to Home Screen</strong>. Save a session you are recording first, since the app does not get what is only kept in this browser.</p>
+        </section>
+      )}
       <You {...props} />
       <Sports {...props} />
       <Packs {...props} />

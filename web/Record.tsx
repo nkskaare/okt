@@ -67,7 +67,7 @@ export function Start({ recording, overview, busy, run, setOpen, logged, planned
     recording.start(id, location);
   };
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-2.75rem-1px)] max-w-184 flex-col items-center gap-6 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <main className="mx-auto flex min-h-[calc(100dvh-var(--header))] max-w-184 flex-col items-center gap-6 px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <Today items={planned} dimensions={overview.dimensions} onStart={onPlanned} />
       <form className="w-full" onSubmit={(e) => { e.preventDefault(); if (meant) setSport(sportName(meant)); else (document.activeElement as HTMLElement | null)?.blur(); }}>
         <input className="min-h-14 rounded-none border-0 border-b bg-transparent px-0 pt-0 pb-1 text-center text-[1.75rem] font-medium focus-visible:border-b-2 focus-visible:border-accent focus-visible:outline-none" aria-label="Sport" placeholder="What are we training?" autoComplete="off" autoCapitalize="sentences" spellCheck enterKeyHint="done"
@@ -197,7 +197,7 @@ export function LiveScreen({ recording, overview, definitions, busy, run, setOpe
   };
 
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-2.75rem)] max-w-184 flex-col">
+    <main className="mx-auto flex min-h-[calc(100dvh-var(--header))] max-w-184 flex-col">
       <div className="grid flex-1 grid-cols-1 content-start gap-5 px-4 pt-3 pb-5">
         <div className="flex items-center gap-1">
           <h1 className="flex min-w-0 flex-1 items-center gap-2 wrap-anywhere"><SportIcon sport={session.sport} size={26} /><span className="min-w-0">{session.sport ? sportName(session.sport) : "Session"}</span></h1>

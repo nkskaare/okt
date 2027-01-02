@@ -15,7 +15,7 @@ export const Bucket = z.enum(["week", "month"]);
 /** Whatever is not chosen is left out, and the app picks what there is most of. */
 const Panel = z.discriminatedUnion("kind", [
   z.strictObject({ id, kind: z.literal("totals") }),
-  z.strictObject({ id, kind: z.literal("over_time"), sum: z.enum(["sessions", "time", "distance", "load"]).optional(), together: z.boolean().optional() }),
+  z.strictObject({ id, kind: z.literal("over_time"), sum: z.enum(["sessions", "time", "distance", "load", "hard"]).optional(), together: z.boolean().optional() }),
   z.strictObject({ id, kind: z.literal("body"), measure: z.enum(["hard", "sets", "load"]).optional(), secondary: z.boolean().optional() }),
   z.strictObject({ id, kind: z.literal("usual") }),
   z.strictObject({ id, kind: z.literal("exercise"), exercise: name.optional(), metric: name.optional() }),
@@ -38,5 +38,8 @@ export type Range = z.infer<typeof Range>;
 export type Period = z.infer<typeof Period>;
 export type Panel = z.infer<typeof Panel>;
 export type View = z.infer<typeof View>;
+/** One body part, or one exercise of those that train it. It is only looked at, and not stored. */
+export const Focus = z.strictObject({ part: name.min(1), exercise: name.min(1).optional() });
+export type Focus = z.infer<typeof Focus>;
 /** The part of a view that decides what is calculated. */
 export type Slice = Pick<View, "sports" | "period" | "bucket">;

@@ -1,7 +1,7 @@
 import type { Alias, Dimensions, Log, Measurement, Pack, Plan, PlanVersion, Session, StoredMeasurement, StoredPlan, StoredSession } from "../src/core/types.ts";
 import type { Analytics, Curve } from "../src/core/analytics.ts";
 import type { Brief } from "../src/core/plans.ts";
-import type { Slice, View } from "../src/core/views.ts";
+import type { Focus, Slice, View } from "../src/core/views.ts";
 import type { Draft, Line } from "../src/core/interpret.ts";
 import type { PlanDraft } from "../src/core/draft-plan.ts";
 
@@ -81,8 +81,8 @@ export const api = {
   /** Every session, in short. */
   briefs: () => call<Brief[]>("GET", "/calendar"),
   session: (id: string) => call<{ stored: StoredSession; yaml: string; curves: Curve[] }>("GET", `/sessions/${encodeURIComponent(id)}`),
-  analytics: ({ period, bucket, sports }: Slice) => call<Analytics>("GET", `/analytics?${new URLSearchParams([
-    ["timeZone", timeZone], ...Object.entries(typeof period === "string" ? { period } : period), ...(bucket ? [["bucket", bucket]] : []), ...sports.map((s) => ["sport", s]),
+  analytics: ({ period, bucket, sports }: Slice, focus: Focus | null) => call<Analytics>("GET", `/analytics?${new URLSearchParams([
+    ["timeZone", timeZone], ...Object.entries(typeof period === "string" ? { period } : period), ...(bucket ? [["bucket", bucket]] : []), ...sports.map((s) => ["sport", s]), ...Object.entries(focus ?? {}),
   ])}`),
   interpret: (said: Line[], current?: Session, logId?: string) => call<Draft>("POST", "/interpret", { said, timeZone, current, logId }),
   speechProblem: () => call<{ problem: string | null }>("GET", "/transcribe"),

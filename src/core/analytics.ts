@@ -6,7 +6,7 @@ import { flatEntries } from "./sets.ts";
 import type { Dimensions, ExerciseEntry, PerformedSet, Recording, StoredMeasurement, StoredSession } from "./types.ts";
 import { addDays, daysBetween, mondayOf } from "./time.ts";
 import { dimensionOf } from "./units.ts";
-import type { Slice } from "./views.ts";
+import type { Focus, Slice } from "./views.ts";
 
 // Facts and simple sums, and the estimates in hard-sets.ts. Every number can be
 // traced to logged sets, and nothing here is stored. Which values may be added together is the vocabulary's to say.
@@ -17,6 +17,8 @@ export interface Sums {
   time: number;
   distance: number;
   load: number;
+  /** Hard sets. With a body part in focus, what they gave that part. */
+  hard: number;
 }
 export type Sum = keyof Sums;
 
@@ -39,6 +41,10 @@ export interface PartSums {
   load: Trained;
   hard: Trained;
 }
+/**
+ * With a focus, the sums, exercises and paces are of what trains that body part.
+ * The body parts are always all of them, so that another one can be chosen.
+ */
 export interface Analytics {
   from: string;
   to: string;
@@ -67,7 +73,7 @@ export interface Analytics {
 const DAY = 86_400_000;
 const WEEKS = { "4w": 4, "13w": 13, "1y": 52 };
 
-const none = (): Sums => ({ sessions: 0, time: 0, distance: 0, load: 0 });
+const none = (): Sums => ({ sessions: 0, time: 0, distance: 0, load: 0, hard: 0 });
 const add = (to: Sums, sums: Sums) => {
   for (const key of Object.keys(to) as Sum[]) to[key] += sums[key];
 };
@@ -78,6 +84,17 @@ const sides = (set: PerformedSet) => (set.side === "both" ? 2 : 1);
 
 /** Kilograms in one set of an exercise. Null if it is not known. */
 type LoadOf = (exercise: string, set: PerformedSet) => number | null;
+
+/** The session with only some of its exercises. Null if none are left. */
+function only(stored: StoredSession, wanted: (exercise: string) => boolean): StoredSession | null {
+  const all = flatEntries(stored.session.entries);
+  const entries = all.filter((e) => wanted(e.exercise));
+  if (!entries.length) return null;
+  if (entries.length === all.length) return stored;
+  // How long the rest took is not known, so neither is the time of these.
+  const { duration: _, ...session } = stored.session;
+  return { ...stored, session: { ...session, entries } };
+}
 
 function sumsOf({ session }: StoredSession, definitions: Definitions, loadOf: LoadOf): Sums {
   const sums = { ...none(), sessions: 1 };
@@ -174,8 +191,8 @@ function bodyMassAt(start: string, readings: StoredMeasurement[]): number | null
   return readings.findLast(({ measurement: m }) => m.dimension === "body_mass" && before(m.at))?.measurement.value ?? null;
 }
 
-export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensions, slice, today }: {
-  sessions: StoredSession[]; measurements: StoredMeasurement[]; definitionsOf(logId: string): Definitions; loadOf: Specification["loadOf"]; dimensions: Dimensions; slice: Slice; today: string;
+export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensions, slice, today, focus }: {
+  sessions: StoredSession[]; measurements: StoredMeasurement[]; definitionsOf(logId: string): Definitions; loadOf: Specification["loadOf"]; dimensions: Dimensions; slice: Slice; today: string; focus?: Focus | undefined;
 }): Analytics {
   const { period } = slice;
   const to = typeof period === "object" && period.to && period.to < today ? period.to : today;
@@ -227,32 +244,46 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
     const definitions = definitionsOf(stored.logId);
     const bodyMass = bodyMassAt(stored.session.start, taken);
     const load = loadsOf(stored);
-    const sums = sumsOf(stored, definitions, load);
+    const done = work.get(stored.id)!;
+    const trains = (id: string) => {
+      const { primary = [], secondary = [] } = definitions.exercise(id)?.trains ?? {};
+      return !focus || [...primary, ...secondary].some((part) => part === focus.part);
+    };
+    const chosen = (id: string) => trains(id) && (!focus?.exercise || id === focus.exercise);
+    const seen = focus ? only(stored, chosen) : stored;
+    const sums = seen ? sumsOf(seen, definitions, load) : none();
+    sums.hard = focus ? done.parts.filter((p) => p.part === focus.part && chosen(p.exercise)).reduce((n, { hard }) => n + hard.primary + hard.secondary, 0)
+      : [...done.exercises.values()].reduce((a, b) => a + b, 0);
     if (date < from) {
       add(before!, sums);
       continue;
     }
     add(totals, sums);
-    if (bodyMass === null) unknownLoads += flatEntries(stored.session.entries).reduce((n, e) => n + (shareOf(e.exercise) ? e.sets.filter((s) => amount(s, "reps")).length : 0), 0);
+    if (bodyMass === null) unknownLoads += flatEntries(seen?.session.entries).reduce((n, e) => n + (shareOf(e.exercise) ? e.sets.filter((s) => amount(s, "reps")).length : 0), 0);
     const sport = stored.session.sport ?? "";
-    if (!sports.has(sport)) sports.set(sport, { total: none(), perBucket: buckets.map(none) });
-    add(sports.get(sport)!.total, sums);
-    add(sports.get(sport)!.perBucket[buckets.indexOf(bucketOf(date))]!, sums);
+    if (seen && !sports.has(sport)) sports.set(sport, { total: none(), perBucket: buckets.map(none) });
+    if (seen) {
+      add(sports.get(sport)!.total, sums);
+      add(sports.get(sport)!.perBucket[buckets.indexOf(bucketOf(date))]!, sums);
+    }
 
-    const pulse = paceAndPulse(stored);
+    const pulse = seen && paceAndPulse(seen);
     if (pulse) paces.set(sport, [...(paces.get(sport) ?? []), { date, session: stored.id, ...pulse }]);
 
     const byExercise = Map.groupBy(workingEntries(stored), (e) => e.exercise);
     for (const [exercise, entries] of byExercise) {
-      if (!exercises.has(exercise)) exercises.set(exercise, { sessions: 0, metrics: new Map() });
-      const known = exercises.get(exercise)!;
-      known.sessions++;
-      for (const { value, ...metric } of metricsOf(entries, definitions, dimensions, load)) {
-        if (!known.metrics.has(metric.id)) known.metrics.set(metric.id, { ...metric, points: [] });
-        const kept = known.metrics.get(metric.id)!;
-        // A newer pack version may have more levels, so an index means what it did in its own version.
-        const at = metric.levels && kept.levels!.join() !== metric.levels.join() ? kept.levels!.indexOf(metric.levels[value]!) : value;
-        if (at >= 0 || !metric.levels) kept.points.push({ date, session: stored.id, value: at });
+      // The others that train the part are kept with one exercise in focus, to choose between.
+      if (trains(exercise)) {
+        if (!exercises.has(exercise)) exercises.set(exercise, { sessions: 0, metrics: new Map() });
+        const known = exercises.get(exercise)!;
+        known.sessions++;
+        for (const { value, ...metric } of metricsOf(entries, definitions, dimensions, load)) {
+          if (!known.metrics.has(metric.id)) known.metrics.set(metric.id, { ...metric, points: [] });
+          const kept = known.metrics.get(metric.id)!;
+          // A newer pack version may have more levels, so an index means what it did in its own version.
+          const at = metric.levels && kept.levels!.join() !== metric.levels.join() ? kept.levels!.indexOf(metric.levels[value]!) : value;
+          if (at >= 0 || !metric.levels) kept.points.push({ date, session: stored.id, value: at });
+        }
       }
       const { primary = [], secondary = [] } = definitions.exercise(exercise)?.trains ?? {};
       const sets = entries.flatMap((e) => e.sets);
@@ -266,7 +297,6 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
         }
       }
     }
-    const done = work.get(stored.id)!;
     hardSets.sets += done.sets;
     hardSets.assumed += done.assumed;
     for (const { part, exercise, hard } of done.parts) {

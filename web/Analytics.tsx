@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import * as Plot from "@observablehq/plot";
-import { Plus, SlidersHorizontal } from "lucide-react";
+import { Plus, SlidersHorizontal, X } from "lucide-react";
 import type { Analytics, Metric, Sum } from "../src/core/analytics.ts";
 import { shareOf } from "../src/core/load.ts";
-import type { Panel, Period, View } from "../src/core/views.ts";
+import type { Focus, Panel, Period, View } from "../src/core/views.ts";
 import { api, type Overview } from "./api.ts";
 import { Body, UsualBody } from "./Body.tsx";
 import { Chart, INK, Numbers, PlotView, TIP, type Point } from "./Chart.tsx";
@@ -24,6 +24,7 @@ const SUMS: { id: Sum; name: string; unit: string; show(value: number): string }
   { id: "time", name: "Time", unit: "h:min", show: hours },
   { id: "distance", name: "Distance", unit: "km", show: (v) => number(v / 1000) },
   { id: "load", name: "Load lifted", unit: "kg", show: (v) => number(Math.round(v)) },
+  { id: "hard", name: "Hard sets", unit: "", show: (v) => number(Math.round(v * 10) / 10) },
 ];
 const DAY = 86_400_000;
 
@@ -40,13 +41,15 @@ export function AnalyticsPage({ overview, logged, run, onViews }: { overview: Ov
   const [editing, setEditing] = useState<View | null>(null);
   const view = views.find((v) => v.id === viewId) ?? views[0]!;
   const { period } = view;
-  const [data, setData] = useState<{ asked: string; view: string; analytics: Analytics } | null>(null);
-  const asked = JSON.stringify([view.sports, period, view.bucket]);
+  const [data, setData] = useState<{ asked: string; view: string; focus: Focus | null; analytics: Analytics } | null>(null);
+  /** What is looked at closer, in every chart at once. */
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const asked = JSON.stringify([view.sports, period, view.bucket, focus]);
   useEffect(() => {
     let wanted = true;
     void run("Loading", async () => {
-      const analytics = await api.analytics(view);
-      if (wanted) setData({ asked, view: view.id, analytics });
+      const analytics = await api.analytics(view, focus);
+      if (wanted) setData({ asked, view: view.id, focus, analytics });
     });
     return () => void (wanted = false);
   }, [run, asked, view.id]);
@@ -61,13 +64,13 @@ export function AnalyticsPage({ overview, logged, run, onViews }: { overview: Ov
   const at = views.findIndex((v) => v.id === editing?.id);
   // While loading, the last numbers stay, but never those of another view.
   const a = data?.view === view.id ? data.analytics : undefined;
-  return (
-    <main className={cx(page, "grid max-w-248 grid-cols-1 content-start gap-8 transition-opacity aria-busy:opacity-60")} aria-busy={data?.asked !== asked}>
+  return (<>
+    <main className={cx(page, !!focus && "pb-32", "grid max-w-248 grid-cols-1 content-start gap-8 transition-opacity aria-busy:opacity-60")} aria-busy={data?.asked !== asked}>
       <div className="grid min-w-0 grid-cols-1 gap-4">
         <h1>Analytics</h1>
         <div className="flex items-center border-b border-line">
           <fieldset className="flex min-w-0 flex-1 overflow-x-auto"><legend className="sr-only">View</legend>{views.map((v) => (
-            <label key={v.id} className={VIEW_TAB}><input type="radio" className={COVER} name="view" checked={v.id === view.id} onChange={() => { setViewId(v.id); setEditing(null); }} />{v.name}</label>
+            <label key={v.id} className={VIEW_TAB}><input type="radio" className={COVER} name="view" checked={v.id === view.id} onChange={() => { setViewId(v.id); setEditing(null); if (focus) setFocus({ part: focus.part }); }} />{v.name}</label>
           ))}</fieldset>
           <IconButton icon={Plus} label="New view" disabled={views.length >= 50} onClick={() => setEditing({ ...viewOf(), id: newId(), name: "" })} />
           <IconButton icon={SlidersHorizontal} size={20} label="Change this view" aria-pressed={editing?.id === view.id} onClick={() => setEditing(editing ? null : view)} />
@@ -81,10 +84,27 @@ export function AnalyticsPage({ overview, logged, run, onViews }: { overview: Ov
             onMove: (by: 1 | -1) => views[at + by] && onViews(views.with(at, views[at + by]!).with(at + by, views[at]!)),
           })} />
       ) : !a ? <p role="status" className="text-muted">Loading…</p>
-        : a.sports.length === 0 && !(a.readings.length && view.panels.some((p) => p.kind === "readings"))
+        : a.sports.length === 0 && !data?.focus && !(a.readings.length && view.panels.some((p) => p.kind === "readings"))
           ? <p className="py-8 text-muted">{period === "all" ? "Nothing logged yet." : "Nothing logged in this period."}</p>
-          : <Content a={a} view={view} overview={overview} onPanel={(next) => change({ ...view, panels: view.panels.map((p) => (p.id === next.id ? next : p)) })} />}
+          : <Content a={a} view={view} overview={overview} shown={data!.focus} focus={focus} onFocus={setFocus} onPanel={(next) => change({ ...view, panels: view.panels.map((p) => (p.id === next.id ? next : p)) })} />}
     </main>
+    {focus && !editing && <Focused focus={focus} onFocus={setFocus} />}
+  </>);
+}
+
+const CRUMB = "border-transparent bg-transparent px-2 text-sm text-accent";
+/** Where you are, and the way back. At the bottom, so that nothing moves when it comes and goes. */
+function Focused({ focus: { part, exercise }, onFocus }: { focus: Focus; onFocus(focus: Focus | null): void }) {
+  return (
+    <nav aria-label="Selected" className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]">
+      <div className="mx-auto flex max-w-248 items-center gap-1 px-2 py-1 text-sm">
+        <button className={CRUMB} onClick={() => onFocus(null)}>Everything</button>
+        <span aria-hidden="true">›</span>
+        {exercise ? <button className={CRUMB} onClick={() => onFocus({ part })}>{title(part)}</button> : <strong className="px-2" aria-current="true">{title(part)}</strong>}
+        {exercise && <><span aria-hidden="true">›</span><strong className="min-w-0 truncate px-2" aria-current="true">{title(exercise)}</strong></>}
+        <span className="ml-auto"><IconButton icon={X} size={18} label="Show everything" onClick={() => onFocus(null)} /></span>
+      </div>
+    </nav>
   );
 }
 
@@ -112,30 +132,39 @@ function PeriodPicker({ period, onPeriod }: { period: View["period"]; onPeriod(p
   );
 }
 
-function Content({ a, view, overview, onPanel }: { a: Analytics; view: View; overview: Overview; onPanel(panel: Panel): void }) {
+/** `focus` is what is chosen, and `shown` what the numbers are about. They differ while new ones are on their way. */
+function Content({ a, view, overview, shown, focus, onFocus, onPanel }: { a: Analytics; view: View; overview: Overview; shown: Focus | null; focus: Focus | null; onFocus(focus: Focus | null): void; onPanel(panel: Panel): void }) {
   const x = useMemo(() => dateAxis(a), [a]);
   if (!view.panels.length) return <p className="text-muted">This view is empty. Choose what to show with the button beside the tabs.</p>;
+  const focused = shown?.exercise ?? a.exercises.find((e) => e.metrics.length)?.exercise;
   return view.panels.map((panel) => {
     switch (panel.kind) {
-      case "totals": return <Totals key={panel.id} a={a} />;
-      case "over_time": return a.sports.length > 0 && <PerBucket key={panel.id} a={a} panel={panel} onPanel={onPanel} />;
-      case "body": return a.sports.length > 0 && <Body key={panel.id} a={a} panel={panel} onPanel={onPanel} />;
+      case "totals": return <Totals key={panel.id} a={a} focus={shown} />;
+      case "over_time": return a.sports.length > 0 && <PerBucket key={panel.id} a={a} focus={shown} panel={panel} onPanel={onPanel} />;
+      case "body": return (shown || a.sports.length > 0) && <Body key={panel.id} a={a} focus={focus} onFocus={onFocus} panel={panel} onPanel={onPanel} />;
       // Says nothing about a sport such as running.
-      case "usual": return (a.hardSets.sets > 0 || a.usual.parts.length > 0) && <UsualBody key={panel.id} usual={a.usual} to={a.to} />;
-      case "exercise": return (panel.exercise || a.exercises.some((e) => e.metrics.length)) && <Exercises key={panel.id} a={a} panel={panel} onPanel={onPanel} overview={overview} x={x} />;
+      case "usual": return (a.hardSets.sets > 0 || a.usual.parts.length > 0) && <UsualBody key={panel.id} usual={a.usual} focus={focus} onFocus={onFocus} to={a.to} />;
+      // One is enough with a focus, since they would all show the same.
+      case "exercise": if (shown) return panel === view.panels.find((p) => p.kind === "exercise") && focused && (
+        <Exercises key={panel.id} a={a} panel={{ ...panel, exercise: focused }} overview={overview} x={x} onPanel={({ exercise, metric }) => {
+          if (exercise !== focused) onFocus({ part: shown.part, ...(exercise && { exercise }) });
+          else onPanel({ ...panel, ...(metric && { metric }) });
+        }} />
+      );
+        return (panel.exercise || a.exercises.some((e) => e.metrics.length)) && <Exercises key={panel.id} a={a} panel={panel} onPanel={onPanel} overview={overview} x={x} />;
       case "pace": return a.paces.filter((p) => p.points.length > 1).map(({ sport, points }) => <Pace key={`${panel.id} ${sport}`} sport={sport} points={points} to={a.to} />);
       case "readings": return a.readings.map((r) => <Reading key={`${panel.id} ${r.dimension}`} {...r} overview={overview} x={x} />);
     }
   });
 }
 
-function Totals({ a }: { a: Analytics }) {
+function Totals({ a, focus }: { a: Analytics; focus: Focus | null }) {
   const days = (Date.parse(a.to) - Date.parse(a.from)) / DAY + 1;
   // A runner has no use for "0 kg lifted".
   const shown = SUMS.filter(({ id }) => id === "sessions" || a.totals[id] || a.before?.[id]);
   return (
     <section className={section}>
-      <p className={hint}>{shortDay(a.from, true)} to {shortDay(a.to, true)}{a.before && `, compared with the ${days} days before`}.{shown.some((s) => s.id === "load") && " Load lifted is load × reps, warm-ups included."}
+      <p className={hint}>{shortDay(a.from, true)} to {shortDay(a.to, true)}{a.before && `, compared with the ${days} days before`}.{focus && ` Only ${focus.exercise ? words(focus.exercise) : `exercises that train ${words(focus.part)}`}. Hard sets are what ${focus.exercise ? "it" : "they"} gave ${words(focus.part)}, and time is left out for sessions with other exercises too.`}{shown.some((s) => s.id === "load") && " Load lifted is load × reps, warm-ups included."}
         {a.unknownLoads > 0 && ` ${a.unknownLoads} ${a.unknownLoads === 1 ? "set of a bodyweight exercise is" : "sets of bodyweight exercises are"} left out of the load, since your body weight was not known. Add it under Readings in Logs.`}</p>
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-4">{shown.map(({ id, name, unit, show }) => (
         <div key={id}><dt className="text-xs text-muted">{name}</dt><dd className="text-[1.75rem] leading-9 font-medium">{show(a.totals[id])} <small>{unit}</small></dd>{a.before && <dd><small>{show(a.before[id])} before</small></dd>}</div>
@@ -158,8 +187,10 @@ function Reading({ dimension, points, overview, x }: Analytics["readings"][numbe
   return <section className={section}><Chart title={<h2>{name}</h2>} name={name} x={x} y={y} points={shown} note="Dots are readings. The line is the mean of the last 7 days." /></section>;
 }
 
-function PerBucket({ a, panel, onPanel }: { a: Analytics; panel: PanelOf<"over_time">; onPanel(panel: Panel): void }) {
-  const id = panel.sum ?? (a.totals.time ? "time" : "sessions");
+function PerBucket({ a, focus, panel, onPanel }: { a: Analytics; focus: Focus | null; panel: PanelOf<"over_time">; onPanel(panel: Panel): void }) {
+  const usual = a.totals.time ? "time" : "sessions";
+  // What was chosen for everything may be nothing for one body part.
+  const id = focus ? (panel.sum && a.totals[panel.sum] ? panel.sum : a.totals.hard ? "hard" : usual) : panel.sum ?? usual;
   const together = !!panel.together && a.sports.length > 1;
   const sum = SUMS.find((s) => s.id === id)!;
   const rows = useMemo(() => {
@@ -183,7 +214,7 @@ function PerBucket({ a, panel, onPanel }: { a: Analytics; panel: PanelOf<"over_t
   return (
     <section className={section}>
       <div className={cx(heading, "flex-wrap gap-y-2")}>
-        <h2>Per {a.bucket}</h2>
+        <h2>{focus && `${title(focus.exercise ?? focus.part)} `}{focus ? "per" : "Per"} {a.bucket}</h2>
         <div className="flex flex-wrap gap-2">
           <select className="w-auto" aria-label="What to count" value={id} onChange={(e) => onPanel({ ...panel, sum: e.target.value as Sum })}>{SUMS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           {a.sports.length > 1 && <select className="w-auto" aria-label="How to divide it" value={together ? "together" : "sport"} onChange={(e) => onPanel({ ...panel, together: e.target.value === "together" })}><option value="sport">By sport</option><option value="together">Together</option></select>}
@@ -216,7 +247,7 @@ const METRIC_NOTES: Partial<Record<Metric["kind"], string>> = {
 
 type Followed = Analytics["exercises"][number];
 
-function Exercises({ a, panel, onPanel, overview, x }: { a: Analytics; panel: PanelOf<"exercise">; onPanel(panel: Panel): void; overview: Overview; x: DateAxis }) {
+function Exercises({ a, panel, onPanel, overview, x }: { a: Analytics; panel: PanelOf<"exercise">; onPanel(panel: PanelOf<"exercise">): void; overview: Overview; x: DateAxis }) {
   const exercises = a.exercises.filter((e) => e.metrics.length);
   const name = panel.exercise ?? exercises[0]!.exercise;
   const exercise = exercises.find((e) => e.exercise === name);

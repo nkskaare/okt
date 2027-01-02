@@ -30,6 +30,8 @@ export interface Trained {
 export interface Work {
   /** What each exercise gave each body part. */
   parts: { part: string; exercise: string; hard: Trained }[];
+  /** Each exercise on its own, whatever it trains. */
+  exercises: Map<string, number>;
   sets: number;
   /** Sets with an assumed number of repetitions left. */
   assumed: number;
@@ -76,7 +78,7 @@ export function workIn(sessions: StoredSession[], definitionsOf: (logId: string)
     const date = stored.session.start.slice(0, 10);
     const definitions = definitionsOf(stored.logId);
     const loadOf = loadsOf(stored);
-    const work: Work = { parts: [], sets: 0, assumed: 0 };
+    const work: Work = { parts: [], exercises: new Map(), sets: 0, assumed: 0 };
     for (const [id, entries] of Map.groupBy(workingEntries(stored), (e) => e.exercise)) {
       const exercise = definitions.exercise(id);
       const sets = entries.flatMap((e) => e.sets).filter((s) => isStrength(exercise?.fields ?? {}, s))
@@ -96,6 +98,7 @@ export function workIn(sessions: StoredSession[], definitionsOf: (logId: string)
         hard += hardness(known ? repsLeft(load, reps, max) : ASSUMED_LEFT) * (side === "left" || side === "right" ? 0.5 : 1);
       }
       if (!hard) continue;
+      work.exercises.set(id, hard);
       const { primary = [], secondary = [] } = exercise?.trains ?? {};
       for (const part of primary) work.parts.push({ part, exercise: id, hard: { primary: hard, secondary: 0 } });
       for (const part of secondary) work.parts.push({ part, exercise: id, hard: { primary: 0, secondary: hard * ALSO_TRAINED } });

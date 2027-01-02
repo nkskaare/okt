@@ -5,14 +5,14 @@ import { Definitions } from "../src/core/definitions.ts";
 import { hardness, oneRepMax } from "../src/core/hard-sets.ts";
 import { readPack } from "../src/core/packs.ts";
 import type { Session, StoredMeasurement } from "../src/core/types.ts";
-import type { Slice } from "../src/core/views.ts";
+import type { Focus, Slice } from "../src/core/views.ts";
 import { BACK, FRONT } from "../web/body-shapes.ts";
 import { spec } from "./helpers.ts";
 
 const definitions = new Definitions(spec.packs.map((p) => readPack(p).content));
-const run = (sessions: Omit<Session, "id">[], slice: Slice["period"] | Partial<Slice> = "4w", measurements: StoredMeasurement[] = [], today = "2026-12-30") => analyse({
+const run = (sessions: Omit<Session, "id">[], slice: Slice["period"] | Partial<Slice> = "4w", measurements: StoredMeasurement[] = [], today = "2026-12-30", focus?: Focus) => analyse({
   sessions: sessions.map((s, i) => ({ id: String(i), logId: "l", revision: 1, session: { id: String(i), ...s } })),
-  measurements, definitionsOf: () => definitions, loadOf: spec.loadOf, dimensions: spec.dimensions, today,
+  measurements, definitionsOf: () => definitions, loadOf: spec.loadOf, dimensions: spec.dimensions, today, focus,
   slice: { sports: [], period: "4w", ...(typeof slice === "string" || "from" in slice ? { period: slice } : slice) },
 });
 const squat = (start: string, ...sets: Record<string, number | string>[]) => ({ start, sport: "strength", entries: [{ exercise: "core/back_squat", sets }] });
@@ -21,9 +21,9 @@ const metric = (a: ReturnType<typeof run>, exercise: string, id: string) => a.ex
 test("weeks start on Monday and the period ends today", () => {
   const a = run([squat("2026-12-07", { reps: 5, load: 100 }), squat("2026-12-06", { reps: 5, load: 10 }), squat("2026-12-31", { reps: 5, load: 1000 })]);
   expect(a).toMatchObject({ from: "2026-12-07", bucket: "week", buckets: ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"] });
-  expect(a.totals).toEqual({ sessions: 1, time: 0, distance: 0, load: 500 });
+  expect(a.totals).toMatchObject({ sessions: 1, time: 0, distance: 0, load: 500 });
   // 24 days shown, so the 24 days before are compared.
-  expect(a.before).toEqual({ sessions: 1, time: 0, distance: 0, load: 50 });
+  expect(a.before).toMatchObject({ sessions: 1, time: 0, distance: 0, load: 50 });
   expect(run([squat("2026-11-12", { reps: 1, load: 1 })]).before!.sessions).toBe(0);
   expect(run([squat("2026-11-13", { reps: 1, load: 1 })]).before!.sessions).toBe(1);
 });
@@ -48,7 +48,7 @@ test("sums per sport", () => {
     { start: "2026-12-30", sport: "wheelbarrow_racing" },
   ]);
   expect(a.sports.map((s) => s.sport)).toEqual(["running", "strength", "wheelbarrow_racing"]);
-  expect(a.sports[0]!.total).toEqual({ sessions: 2, time: 3100, distance: 10000, load: 0 });
+  expect(a.sports[0]!.total).toEqual({ sessions: 2, time: 3100, distance: 10000, load: 0, hard: 0 });
   expect(a.sports[1]!.total.load).toBe(400);
   expect(metric(a, "running/run", "pace duration")!.points.map((p) => p.value)).toEqual([300, 300]);
   expect(metric(a, "running/run", "total distance")!.points.map((p) => p.value)).toEqual([6000, 4000]);
@@ -219,4 +219,28 @@ test("what each exercise gave a body part", () => {
     { exercise: "core/leg_extension", recent: 0, before: expect.closeTo(2) },
   ]);
   expect(recent.recent).toBeCloseTo(4);
+});
+
+test("with a body part or an exercise in focus, everything else is about it", () => {
+  const sets = (n: number) => Array.from({ length: n }, () => ({ reps: 10, load: 90 }));
+  const sessions = [
+    { start: "2026-12-28", sport: "strength", duration: 3600, entries: [{ group: [{ exercise: "core/back_squat", sets: sets(3) }, { exercise: "core/bench_press", sets: sets(4) }] }, { exercise: "core/deadlift", sets: sets(2) }] },
+    { start: "2026-12-29", sport: "running", duration: 1900, entries: [{ exercise: "running/run", sets: [{ distance: 5000, duration: 1500 }] }] },
+    { start: "2026-12-30", sport: "strength", duration: 1000, entries: [{ exercise: "core/bench_press", sets: sets(1) }] },
+  ];
+  const on = (focus?: Focus) => run(sessions, "4w", [], "2026-12-30", focus);
+  const all = on();
+  expect(all.totals.hard).toBeCloseTo(10);
+  const quads = on({ part: "quads" });
+  // The run keeps its time. How much of the first session was squats is not known.
+  expect(quads.totals).toEqual({ sessions: 2, time: 1900, distance: 5000, load: 4500, hard: expect.closeTo(3 + 2 * 0.5) });
+  expect(quads.sports.map((s) => s.sport).sort()).toEqual(["running", "strength"]);
+  expect(quads.sports.find((s) => s.sport === "strength")!.perBucket.at(-1)!.hard).toBeCloseTo(4);
+  expect(quads.exercises.map((e) => e.exercise)).toEqual(["core/back_squat", "core/deadlift", "running/run"]);
+  // The others are still there to choose.
+  const squats = on({ part: "quads", exercise: "core/back_squat" });
+  expect(squats.totals).toEqual({ sessions: 1, time: 0, distance: 0, load: 2700, hard: expect.closeTo(3) });
+  expect(squats.exercises).toEqual(quads.exercises);
+  for (const a of [quads, squats]) expect([a.bodyParts, a.usual]).toEqual([all.bodyParts, all.usual]);
+  expect(on({ part: "neck" })).toMatchObject({ totals: { sessions: 0 }, sports: [], exercises: [] });
 });

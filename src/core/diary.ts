@@ -8,7 +8,7 @@ import { briefOf, editions, inOrder, plannedOnes, plannedSession, sessionsOf, wi
 import { Definitions } from "./definitions.ts";
 import { isPrerelease, latestPins, logIdOf, readPack } from "./packs.ts";
 import { analyse, curveOf, type Analytics, type Curve } from "./analytics.ts";
-import type { Slice, View } from "./views.ts";
+import type { Focus, Slice, View } from "./views.ts";
 import { exportDiary } from "./export.ts";
 import { dateIn } from "./time.ts";
 import { recordingFile, recordingIdOf, withRecording } from "./recordings.ts";
@@ -276,11 +276,11 @@ export class Diary {
   briefs = async (): Promise<Brief[]> => (await this.sessions()).map(briefOf);
 
   /** Sums and trends up to and including today in the given time zone. */
-  async analytics(slice: Slice, timeZone: string): Promise<Analytics> {
+  async analytics(slice: Slice, timeZone: string, focus?: Focus): Promise<Analytics> {
     const { store, spec } = this.outside;
     const [{ packs }, logs, sessions, measurements] = await Promise.all([this.allPacks(), store.logs(), this.sessions(), store.measurements()]);
     const byLog = new Map(logs.map((l) => [l.id, definitionsFor(l.packs, packs)]));
-    return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, loadOf: spec.loadOf, dimensions: spec.dimensions, slice, today: dateIn(this.now(), timeZone) });
+    return analyse({ sessions, measurements, definitionsOf: (id) => byLog.get(id)!, loadOf: spec.loadOf, dimensions: spec.dimensions, slice, today: dateIn(this.now(), timeZone), focus });
   }
 
   /** One session, with what its watch files recorded. */

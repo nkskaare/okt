@@ -141,6 +141,8 @@ test("HTTP: what Analytics shows", async () => {
   expect(await sports("period=4w")).toEqual(["climbing", "strength"]);
   expect(await sports("period=4w&sport=strength&sport=yoga")).toEqual(["strength"]);
   expect(await sports("from=2026-12-21&to=2026-12-22&bucket=month")).toEqual(["climbing"]);
+  expect(await sports("period=4w&part=lats&exercise=core/pull_up")).toEqual(["climbing", "strength"]);
+  expect(await sports("period=4w&part=quads")).toEqual([]);
   for (const bad of ["", "period=5w", "from=2026-12-22&to=2026-12-21", "from=yesterday", "period=4w&bucket=day"]) expect((await ask(bad)).status).toBe(400);
 
   const put = (views: unknown) => app.request("/api/views", { method: "PUT", body: JSON.stringify({ views }), headers: { "content-type": "application/json" } });

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import * as Plot from "@observablehq/plot";
 import type { Analytics } from "../src/core/analytics.ts";
 import { WEEKS_NEEDED, type Trained, type Usual } from "../src/core/hard-sets.ts";
-import type { Panel } from "../src/core/views.ts";
+import type { Focus, Panel } from "../src/core/views.ts";
 import { BACK, FRONT, HEAD, OUTLINE, smooth } from "./body-shapes.ts";
 import { INK, Numbers, PlotView } from "./Chart.tsx";
 import { number, shortDay } from "./scale.ts";
@@ -53,7 +53,7 @@ interface Given {
   note: string;
 }
 /** What each exercise gave one body part. The list is also a way to choose a part without the body. */
-function Exercises({ part, parts, given, onPick }: { part: string; parts: string[]; given: Given[]; onPick(part: string): void }) {
+function Exercises({ part, parts, given, chosen, onPick, onExercise }: { part: string; parts: string[]; given: Given[]; chosen: string | undefined; onPick(part: string): void; onExercise(exercise: string): void }) {
   const most = Math.max(...given.map((g) => Math.max(g.value, g.mark ?? 0)));
   const across = (value: number) => `${most ? value / most * 100 : 0}%`;
   return (
@@ -65,29 +65,39 @@ function Exercises({ part, parts, given, onPick }: { part: string; parts: string
         </select>
       </div>
       {given.length === 0 ? <p className={hint}>None in this period.</p> : (
-        <ul className="grid gap-3">{given.map((g) => (
-          <li key={g.exercise} className="grid gap-1">
+        <ul className="grid gap-1">{given.map((g) => (
+          <li key={g.exercise}><button className={cx("grid w-full gap-1 px-2 py-1.5 text-left font-normal", g.exercise === chosen ? "border-accent bg-panel" : "border-transparent bg-transparent")} aria-pressed={g.exercise === chosen} onClick={() => onExercise(g.exercise)}>
             <div className="flex items-baseline justify-between gap-4 text-sm"><span className="min-w-0 wrap-anywhere">{title(g.exercise)}</span><span className="whitespace-nowrap">{g.text}</span></div>
             <div className="relative h-2" aria-hidden="true">
               <div className="h-full rounded-r" style={{ width: across(g.value), background: g.light ? INK.light : INK.data }} />
               {g.mark !== undefined && <div className="absolute -inset-y-0.5 w-0.5 bg-ink" style={{ left: `min(${across(g.mark)}, 100% - 2px)` }} />}
             </div>
             <small>{g.note}</small>
-          </li>
+          </button></li>
         ))}</ul>
       )}
     </div>
   );
 }
-/** The part pointed at wins over the one clicked. What is under the body only follows clicks, so it does not jump. */
-function usePicked(first: string | null) {
+interface Focusing {
+  focus: Focus | null;
+  onFocus(focus: Focus | null): void;
+}
+/**
+ * The part pointed at wins over the one in focus, and without any it is the first.
+ * What is under the body only follows clicks, so it does not jump.
+ */
+function usePicked(first: string | null, { focus, onFocus }: Focusing) {
   const [pointed, onPoint] = useState<string | null>(null);
-  const [clicked, onPick] = useState<string | null>(null);
-  const picked = clicked ?? first;
-  return { shown: pointed ?? picked, picked, onPoint, onPick };
+  const picked = focus?.part ?? first;
+  const onPick = (part: string) => onFocus({ part });
+  return {
+    shown: pointed ?? picked, picked, onPoint, onPick,
+    exercises: { part: picked!, chosen: focus?.exercise, onPick, onExercise: (exercise: string) => onFocus({ part: picked!, ...(exercise !== focus?.exercise && { exercise }) }) },
+  };
 }
 
-export function Body({ a, panel, onPanel }: { a: Analytics; panel: BodyPanel; onPanel(panel: BodyPanel): void }) {
+export function Body({ a, panel, onPanel, ...focusing }: { a: Analytics; panel: BodyPanel; onPanel(panel: BodyPanel): void } & Focusing) {
   const { measure = a.hardSets.sets ? "hard" : "sets" } = panel;
   // Hard sets are weighted, so they can be added together.
   const secondary = measure === "hard" || !!panel.secondary;
@@ -106,7 +116,7 @@ export function Body({ a, panel, onPanel }: { a: Analytics; panel: BodyPanel; on
     return `${show(primary)}${unit} main, ${show(also)}${unit} also trained`;
   };
   const top = parts.reduce<string | null>((best, p) => (best === null || shownOf(p.part) > shownOf(best) ? p.part : best), null);
-  const { shown, picked, onPoint, onPick } = usePicked(top);
+  const { shown, picked, onPoint, onPick, exercises } = usePicked(top, focusing);
   const total = (t: Trained) => t.primary + t.secondary;
   const ofPart = a.bodyParts.find((p) => p.part === picked);
   const given = (ofPart?.exercises ?? []).filter((e) => total(e[measure])).map((e): Given => {
@@ -156,7 +166,7 @@ export function Body({ a, panel, onPanel }: { a: Analytics; panel: BodyPanel; on
                   <span className="ml-3">Less</span><span className="h-3 w-28" style={{ background: `linear-gradient(to right in oklab, ${shade(0)}, ${shade(1)})` }} /><span>{show(most)}{unit}</span>
                 </div>
               )}
-              <Exercises part={picked!} parts={parts.map((p) => p.part)} given={given} onPick={onPick} />
+              <Exercises {...exercises} parts={parts.map((p) => p.part)} given={given} />
             </figure>
             <PlotView options={options} label={`${MEASURES[measure]} by body part`} height={parts.length * 24 + 40} />
           </div>
@@ -181,8 +191,8 @@ const SIDES = { more: "var(--warning)", less: "var(--accent)", usual: "var(--mut
 const AS_USUAL = "color-mix(in oklab, var(--muted) 45%, var(--background))";
 
 /** The last 7 days against the weeks before. */
-export function UsualBody({ usual: { weeks, parts }, to }: { usual: Usual; to: string }) {
-  const { shown, picked, onPoint, onPick } = usePicked(parts[0]?.part ?? null);
+export function UsualBody({ usual: { weeks, parts }, to, ...focusing }: { usual: Usual; to: string } & Focusing) {
+  const { shown, picked, onPoint, onPick, exercises } = usePicked(parts[0]?.part ?? null, focusing);
   const byPart = new Map(parts.map((p) => [p.part, p]));
   const show = (value: number) => number(Math.round(value * 10) / 10);
   const range = (p: Usual["parts"][number]) => `${show(p.low)}–${show(p.high)}`;
@@ -227,7 +237,7 @@ export function UsualBody({ usual: { weeks, parts }, to }: { usual: Usual; to: s
                   ))}
                   <span className="flex items-center gap-2"><span className="size-3 bg-line" />Not trained</span>
                 </div>
-                <Exercises part={picked!} parts={parts.map((p) => p.part)} given={given} onPick={onPick} />
+                <Exercises {...exercises} parts={parts.map((p) => p.part)} given={given} />
               </figure>
               <PlotView options={options} label="Hard sets in the last 7 days compared with usual" height={parts.length * 24 + 40} />
             </div>

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Conflict, Invalid, NotAvailable, NotFound, type Diary } from "./core/diary.ts";
 import { ServiceError, UnreadableFile } from "./core/ports.ts";
 import type { Plan, Session } from "./core/types.ts";
-import { Bucket, Period, Range, Views } from "./core/views.ts";
+import { Bucket, Focus, Period, Range, Views } from "./core/views.ts";
 
 // Only the outline. The spec's validator checks what is inside a session.
 const session = z.looseObject({ id: z.string(), start: z.string() }).transform((s) => s as unknown as Session);
@@ -54,9 +54,9 @@ export function createApp(diary: Diary, options: { password?: string; webRoot?: 
   app.get("/api/calendar", async (c) => c.json(await diary.briefs()));
   app.get("/api/sessions/:id", async (c) => c.json(await diary.session(c.req.param("id"))));
   app.get("/api/analytics", async (c) => {
-    const { from, to, ...query } = c.req.query();
-    const asked = z.object({ period: z.union([Period, Range]), bucket: Bucket.optional(), timeZone }).parse({ ...query, ...(from && { period: { from, to } }) });
-    return c.json(await diary.analytics({ period: asked.period, bucket: asked.bucket, sports: c.req.queries("sport") ?? [] }, asked.timeZone));
+    const { from, to, part, exercise, ...query } = c.req.query();
+    const asked = z.object({ period: z.union([Period, Range]), bucket: Bucket.optional(), focus: Focus.optional(), timeZone }).parse({ ...query, ...(part && { focus: { part, exercise } }), ...(from && { period: { from, to } }) });
+    return c.json(await diary.analytics({ period: asked.period, bucket: asked.bucket, sports: c.req.queries("sport") ?? [] }, asked.timeZone, asked.focus));
   });
   app.post("/api/interpret", async (c) => {
     const { said, timeZone, current, logId } = Interpret.parse(await c.req.json());

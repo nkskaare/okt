@@ -186,7 +186,7 @@ test("the last 7 days against what is usual", () => {
   const quads = (recent: number, usual: number[], start = "2026-11-26") => run([sets(start, 0), ...before.map((d, i) => sets(d, usual[i]!)), sets("2026-12-24", recent)].filter((s) => s.entries[0]!.sets.length || s.start === start)).usual;
   const of = (...given: Parameters<typeof quads>) => quads(...given).parts.find((p) => p.part === "quads");
   expect(quads(5, [5, 5, 5, 5])).toMatchObject({ weeks: 4 });
-  expect(of(5, [5, 5, 5, 5])).toEqual({ part: "quads", recent: 5, usual: 5, low: 4, high: 6, is: "usual" });
+  expect(of(5, [5, 5, 5, 5])).toEqual({ part: "quads", recent: 5, usual: 5, low: 4, high: 6, is: "usual", exercises: [{ exercise: "core/leg_extension", recent: 5, before: 5 }] });
   // Even training has some room, and uneven training more.
   expect([of(6, [5, 5, 5, 5])!.is, of(7, [5, 5, 5, 5])!.is, of(3, [5, 5, 5, 5])!.is]).toEqual(["usual", "more", "less"]);
   expect(of(9, [2, 10, 5, 6])!.is).toBe("more");
@@ -197,4 +197,26 @@ test("the last 7 days against what is usual", () => {
   // A day short of 4 whole weeks before.
   expect(quads(5, [5, 5, 5, 5], "2026-11-27")).toEqual({ weeks: 3, parts: [] });
   expect(run([]).usual).toEqual({ weeks: 0, parts: [] });
+});
+
+test("what each exercise gave a body part", () => {
+  const session = (start: string, ...entries: [string, number][]) => ({ start, entries: entries.map(([exercise, n]) => ({ exercise, sets: Array.from({ length: n }, () => ({ reps: 10, load: 90 })) })) });
+  const a = run([
+    session("2026-11-26", ["core/leg_extension", 4]), session("2026-12-10", ["core/leg_extension", 4]),
+    session("2026-12-28", ["core/back_squat", 3], ["core/deadlift", 2]),
+  ]);
+  const quads = a.bodyParts.find((p) => p.part === "quads")!;
+  const given = Object.fromEntries(quads.exercises.map((e) => [e.exercise, e]));
+  expect(given["core/back_squat"]).toMatchObject({ sets: { primary: 3, secondary: 0 }, load: { primary: 2700 }, hard: { primary: expect.closeTo(3) } });
+  expect(given["core/deadlift"]).toMatchObject({ sets: { primary: 0, secondary: 2 }, hard: { primary: 0, secondary: expect.closeTo(1) } });
+  for (const measure of ["sets", "load", "hard"] as const) {
+    for (const as of ["primary", "secondary"] as const) expect(quads.exercises.reduce((n, e) => n + e[measure][as], 0)).toBeCloseTo(quads[measure][as]);
+  }
+  // What was not done lately is there too, or "less than usual" would have no explanation.
+  const recent = a.usual.parts.find((p) => p.part === "quads")!;
+  expect(recent.exercises).toEqual([
+    { exercise: "core/back_squat", recent: expect.closeTo(3), before: 0 }, { exercise: "core/deadlift", recent: expect.closeTo(1), before: 0 },
+    { exercise: "core/leg_extension", recent: 0, before: expect.closeTo(2) },
+  ]);
+  expect(recent.recent).toBeCloseTo(4);
 });

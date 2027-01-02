@@ -15,13 +15,13 @@ const NONE: Trained = { primary: 0, secondary: 0 };
 const shade = (share: number, color = "var(--accent)") => `color-mix(in oklab, ${color} ${Math.round(25 + 75 * share)}%, var(--background))`;
 const MEASURES = { hard: "Hard sets", sets: "Sets", load: "Load lifted" } as const;
 
-/** The body from both sides. `describe` is what a part is read out as. */
-function Figure({ fill, describe, shown, onPick }: { fill(part: string): string; describe(part: string): string; shown: string | null; onPick(part: string | null): void }) {
+/** The body from both sides. `describe` is what a part is read out as. Pointing at a part shows it, and a click keeps it. */
+function Figure({ fill, describe, shown, onPoint, onPick }: { fill(part: string): string; describe(part: string): string; shown: string | null; onPoint(part: string | null): void; onPick(part: string): void }) {
   return (
     <div className="grid grid-cols-2 text-center">
       {([["Front", FRONT], ["Back", BACK]] as const).map(([side, shapes]) => (
         <div key={side}>
-          <svg viewBox="-44 2 88 205" className="mx-auto max-h-112 w-full" role="group" aria-label={side} onPointerLeave={(e) => e.pointerType === "mouse" && onPick(null)}>
+          <svg viewBox="-44 2 88 205" className="mx-auto max-h-112 w-full" role="group" aria-label={side} onPointerLeave={() => onPoint(null)}>
             {[1, -1].map((x) => (
               <g key={x} transform={`scale(${x} 1)`}>
                 <path d={smooth(OUTLINE)} fill="var(--panel)" />
@@ -29,8 +29,8 @@ function Figure({ fill, describe, shown, onPick }: { fill(part: string): string;
               </g>
             ))}
             {shapes.map(([part, points]) => (
-              <g key={part} role="img" aria-label={`${title(part)}: ${describe(part)}`} fill={fill(part)}
-                stroke={part === shown ? "var(--text)" : "none"} strokeWidth={0.8} onPointerEnter={() => onPick(part)} onClick={() => onPick(part)}>
+              <g key={part} role="img" className="cursor-pointer" aria-label={`${title(part)}: ${describe(part)}`} fill={fill(part)}
+                stroke={part === shown ? "var(--text)" : "none"} strokeWidth={0.8} onPointerEnter={(e) => e.pointerType === "mouse" && onPoint(part)} onClick={() => onPick(part)}>
                 {[1, -1].map((x) => <path key={x} transform={`scale(${x} 1)`} d={smooth(points)} />)}
               </g>
             ))}
@@ -42,11 +42,55 @@ function Figure({ fill, describe, shown, onPick }: { fill(part: string): string;
   );
 }
 
+interface Given {
+  exercise: string;
+  value: number;
+  /** Drawn lighter, as in the other chart. */
+  light?: boolean;
+  /** Another value to compare with, drawn as a line. */
+  mark?: number;
+  text: string;
+  note: string;
+}
+/** What each exercise gave one body part. The list is also a way to choose a part without the body. */
+function Exercises({ part, parts, given, onPick }: { part: string; parts: string[]; given: Given[]; onPick(part: string): void }) {
+  const most = Math.max(...given.map((g) => Math.max(g.value, g.mark ?? 0)));
+  const across = (value: number) => `${most ? value / most * 100 : 0}%`;
+  return (
+    <div className="grid gap-3">
+      <div className={heading}>
+        <h3>By exercise</h3>
+        <select className="w-auto" aria-label="Body part" value={part} onChange={(e) => onPick(e.target.value)}>
+          {[...new Set([...parts, part])].map((p) => <option key={p} value={p}>{title(p)}</option>)}
+        </select>
+      </div>
+      {given.length === 0 ? <p className={hint}>None in this period.</p> : (
+        <ul className="grid gap-3">{given.map((g) => (
+          <li key={g.exercise} className="grid gap-1">
+            <div className="flex items-baseline justify-between gap-4 text-sm"><span className="min-w-0 wrap-anywhere">{title(g.exercise)}</span><span className="whitespace-nowrap">{g.text}</span></div>
+            <div className="relative h-2" aria-hidden="true">
+              <div className="h-full rounded-r" style={{ width: across(g.value), background: g.light ? INK.light : INK.data }} />
+              {g.mark !== undefined && <div className="absolute -inset-y-0.5 w-0.5 bg-ink" style={{ left: `min(${across(g.mark)}, 100% - 2px)` }} />}
+            </div>
+            <small>{g.note}</small>
+          </li>
+        ))}</ul>
+      )}
+    </div>
+  );
+}
+/** The part pointed at wins over the one clicked. What is under the body only follows clicks, so it does not jump. */
+function usePicked(first: string | null) {
+  const [pointed, onPoint] = useState<string | null>(null);
+  const [clicked, onPick] = useState<string | null>(null);
+  const picked = clicked ?? first;
+  return { shown: pointed ?? picked, picked, onPoint, onPick };
+}
+
 export function Body({ a, panel, onPanel }: { a: Analytics; panel: BodyPanel; onPanel(panel: BodyPanel): void }) {
   const { measure = a.hardSets.sets ? "hard" : "sets" } = panel;
   // Hard sets are weighted, so they can be added together.
   const secondary = measure === "hard" || !!panel.secondary;
-  const [picked, setPicked] = useState<string | null>(null);
   const parts = useMemo(() => a.bodyParts.map((p) => ({ part: p.part, ...p[measure] })).filter((p) => p.primary || p.secondary)
     .sort((x, y) => y.primary - x.primary || y.secondary - x.secondary), [a, measure]);
   const byPart = new Map(parts.map((p) => [p.part, p]));
@@ -62,7 +106,20 @@ export function Body({ a, panel, onPanel }: { a: Analytics; panel: BodyPanel; on
     return `${show(primary)}${unit} main, ${show(also)}${unit} also trained`;
   };
   const top = parts.reduce<string | null>((best, p) => (best === null || shownOf(p.part) > shownOf(best) ? p.part : best), null);
-  const shown = picked ?? top;
+  const { shown, picked, onPoint, onPick } = usePicked(top);
+  const total = (t: Trained) => t.primary + t.secondary;
+  const ofPart = a.bodyParts.find((p) => p.part === picked);
+  const given = (ofPart?.exercises ?? []).filter((e) => total(e[measure])).map((e): Given => {
+    const value = total(e[measure]);
+    const sets = total(e.sets);
+    return {
+      exercise: e.exercise, value, light: e[measure].secondary > e[measure].primary,
+      // Only hard sets are weighted, so only they make up a whole.
+      text: `${show(value)}${unit}${measure === "hard" ? ` (${Math.round(value / total(ofPart!.hard) * 100)}%)` : ""}`,
+      note: [measure !== "sets" && `${sets} ${sets === 1 ? "set" : "sets"}`, e[measure].secondary > e[measure].primary ? "also trained" : "main"].filter(Boolean).join(", "),
+    };
+  }).sort((x, y) => Number(x.light) - Number(y.light) || y.value - x.value);
+  if (measure === "hard") given.sort((x, y) => y.value - x.value);
 
   const options = useMemo((): Plot.PlotOptions => ({
     marginLeft: 116, marginRight: 116,
@@ -92,13 +149,14 @@ export function Body({ a, panel, onPanel }: { a: Analytics; panel: BodyPanel; on
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <figure className="grid content-start gap-3">
               <figcaption className="min-h-12" aria-live="polite"><strong>{title(shown!)}</strong><small className="block">{describe(shown!)}</small></figcaption>
-              <Figure shown={shown} onPick={setPicked} describe={describe} fill={(part) => (shownOf(part) ? shade(shownOf(part) / most) : "var(--line)")} />
+              <Figure shown={shown} onPoint={onPoint} onPick={onPick} describe={describe} fill={(part) => (shownOf(part) ? shade(shownOf(part) / most) : "var(--line)")} />
               {most > 0 && (
                 <div className="mx-auto flex items-center gap-2 text-xs text-muted">
                   <span className="size-3 bg-line" /> None
                   <span className="ml-3">Less</span><span className="h-3 w-28" style={{ background: `linear-gradient(to right in oklab, ${shade(0)}, ${shade(1)})` }} /><span>{show(most)}{unit}</span>
                 </div>
               )}
+              <Exercises part={picked!} parts={parts.map((p) => p.part)} given={given} onPick={onPick} />
             </figure>
             <PlotView options={options} label={`${MEASURES[measure]} by body part`} height={parts.length * 24 + 40} />
           </div>
@@ -124,7 +182,7 @@ const AS_USUAL = "color-mix(in oklab, var(--muted) 45%, var(--background))";
 
 /** The last 7 days against the weeks before. */
 export function UsualBody({ usual: { weeks, parts }, to }: { usual: Usual; to: string }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const { shown, picked, onPoint, onPick } = usePicked(parts[0]?.part ?? null);
   const byPart = new Map(parts.map((p) => [p.part, p]));
   const show = (value: number) => number(Math.round(value * 10) / 10);
   const range = (p: Usual["parts"][number]) => `${show(p.low)}–${show(p.high)}`;
@@ -138,7 +196,9 @@ export function UsualBody({ usual: { weeks, parts }, to }: { usual: Usual; to: s
     // Full colour at twice the usual, or at nothing.
     return p.is === "usual" ? AS_USUAL : shade(Math.min(1, Math.abs(p.recent - p.usual) / Math.max(1, p.usual)), SIDES[p.is]);
   };
-  const shown = picked ?? parts[0]?.part ?? null;
+  const given = (byPart.get(picked ?? "")?.exercises ?? []).map((e): Given => ({
+    exercise: e.exercise, value: e.recent, ...(e.before > 0 && { mark: e.before }), text: show(e.recent), note: e.before ? `${show(e.before)} a week before` : "Not done in the weeks before",
+  }));
   const options = useMemo((): Plot.PlotOptions => ({
     marginLeft: 116, marginRight: 132,
     x: { axis: null, zero: true }, y: { label: null, domain: parts.map((p) => title(p.part)), tickSize: 0 },
@@ -160,17 +220,18 @@ export function UsualBody({ usual: { weeks, parts }, to }: { usual: Usual; to: s
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               <figure className="grid content-start gap-3">
                 <figcaption className="min-h-12" aria-live="polite"><strong>{title(shown!)}</strong><small className="block">{describe(shown!)}</small></figcaption>
-                <Figure shown={shown} onPick={setPicked} describe={describe} fill={fill} />
+                <Figure shown={shown} onPoint={onPoint} onPick={onPick} describe={describe} fill={fill} />
                 <div className="flex flex-wrap justify-center gap-x-4 text-xs text-muted">
                   {(["less", "usual", "more"] as const).map((is) => (
                     <span key={is} className="flex items-center gap-2"><span className="size-3" style={{ background: is === "usual" ? AS_USUAL : SIDES[is] }} />{IS[is]} ({count(is)})</span>
                   ))}
                   <span className="flex items-center gap-2"><span className="size-3 bg-line" />Not trained</span>
                 </div>
+                <Exercises part={picked!} parts={parts.map((p) => p.part)} given={given} onPick={onPick} />
               </figure>
               <PlotView options={options} label="Hard sets in the last 7 days compared with usual" height={parts.length * 24 + 40} />
             </div>
-            <p className={hint}>Hard sets in the 7 days to {shortDay(to, true)}. The bar is what most of the {weeks} weeks before were within, and the line is the middle one. It says what has changed, not whether that is good, and endurance is not in it.</p>
+            <p className={hint}>Hard sets in the 7 days to {shortDay(to, true)}. The bar is what most of the {weeks} weeks before were within, and the line is the middle one. It says what has changed, not whether that is good, and endurance is not in it. By exercise, the line is the mean per week before.</p>
             <Numbers head={["Body part", "Last 7 days", "Middle week", "Usually", ""]} rows={parts.map((p) => [title(p.part), show(p.recent), show(p.usual), range(p), IS[p.is]])} />
           </>
         )}

@@ -34,6 +34,11 @@ export interface Metric {
   /** One per session, oldest first. */
   points: { date: string; session: string; value: number }[];
 }
+export interface PartSums {
+  sets: Trained;
+  load: Trained;
+  hard: Trained;
+}
 export interface Analytics {
   from: string;
   to: string;
@@ -50,7 +55,7 @@ export interface Analytics {
   /** Seconds per kilometre against average heart rate, for sessions with both. */
   paces: { sport: string; points: { date: string; session: string; pace: number; heartRate: number }[] }[];
   /** Sets and kilos lifted without warm-ups, by body part. */
-  bodyParts: { part: string; sets: Trained; load: Trained; hard: Trained }[];
+  bodyParts: ({ part: string; exercises: ({ exercise: string } & PartSums)[] } & PartSums)[];
   /** All sets behind the hard sets, and those where the repetitions left were assumed. */
   hardSets: { sets: number; assumed: number };
   /** Hard sets in the last 7 days, whatever the period is. */
@@ -66,6 +71,7 @@ const none = (): Sums => ({ sessions: 0, time: 0, distance: 0, load: 0 });
 const add = (to: Sums, sums: Sums) => {
   for (const key of Object.keys(to) as Sum[]) to[key] += sums[key];
 };
+const noneOfPart = (): PartSums => ({ sets: { primary: 0, secondary: 0 }, load: { primary: 0, secondary: 0 }, hard: { primary: 0, secondary: 0 } });
 const amount = (set: PerformedSet, field: string) => (typeof set[field] === "number" ? set[field] as number : undefined);
 /** With "both", the numbers are per side. */
 const sides = (set: PerformedSet) => (set.side === "both" ? 2 : 1);
@@ -206,7 +212,14 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
   const sports = new Map<string, { total: Sums; perBucket: Sums[] }>();
   const exercises = new Map<string, { sessions: number; metrics: Map<string, Metric> }>();
   const paces = new Map<string, Analytics["paces"][number]["points"]>();
-  const parts = new Map<string, Omit<Analytics["bodyParts"][number], "part">>();
+  const parts = new Map<string, { sums: PartSums; exercises: Map<string, PartSums> }>();
+  /** Both the sum of a body part and what one exercise gave it. */
+  const sumsFor = (part: string, exercise: string): PartSums[] => {
+    if (!parts.has(part)) parts.set(part, { sums: noneOfPart(), exercises: new Map() });
+    const { sums, exercises } = parts.get(part)!;
+    if (!exercises.has(exercise)) exercises.set(exercise, noneOfPart());
+    return [sums, exercises.get(exercise)!];
+  };
 
   for (const stored of dated) {
     const date = dayOf(stored);
@@ -246,18 +259,21 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
       const lifted = sets.reduce((n, s) => n + liftedIn(s, load(exercise, s)), 0);
       for (const [key, names] of [["primary", primary], ["secondary", secondary]] as const) {
         for (const part of names) {
-          if (!parts.has(part)) parts.set(part, { sets: { primary: 0, secondary: 0 }, load: { primary: 0, secondary: 0 }, hard: { primary: 0, secondary: 0 } });
-          parts.get(part)!.sets[key] += sets.length;
-          parts.get(part)!.load[key] += lifted;
+          for (const sum of sumsFor(part, exercise)) {
+            sum.sets[key] += sets.length;
+            sum.load[key] += lifted;
+          }
         }
       }
     }
     const done = work.get(stored.id)!;
     hardSets.sets += done.sets;
     hardSets.assumed += done.assumed;
-    for (const [part, { primary, secondary }] of done.parts) {
-      parts.get(part)!.hard.primary += primary;
-      parts.get(part)!.hard.secondary += secondary;
+    for (const { part, exercise, hard } of done.parts) {
+      for (const sum of sumsFor(part, exercise)) {
+        sum.hard.primary += hard.primary;
+        sum.hard.secondary += hard.secondary;
+      }
     }
   }
 
@@ -269,7 +285,7 @@ export function analyse({ sessions, measurements, definitionsOf, loadOf, dimensi
     exercises: [...exercises].map(([exercise, e]) => ({ exercise, sessions: e.sessions, metrics: [...e.metrics.values()] }))
       .sort((a, b) => b.sessions - a.sessions || (a.exercise < b.exercise ? -1 : 1)),
     paces: [...paces].map(([sport, points]) => ({ sport, points })).sort((a, b) => b.points.length - a.points.length),
-    bodyParts: [...parts].map(([part, n]) => ({ part, ...n })).sort((a, b) => b.sets.primary - a.sets.primary || b.sets.secondary - a.sets.secondary || (a.part < b.part ? -1 : 1)),
+    bodyParts: [...parts].map(([part, { sums, exercises: by }]) => ({ part, ...sums, exercises: [...by].map(([exercise, n]) => ({ exercise, ...n })) })).sort((a, b) => b.sets.primary - a.sets.primary || b.sets.secondary - a.sets.secondary || (a.part < b.part ? -1 : 1)),
     readings: [...readings].map(([dimension, m]) => ({ dimension, points: m.map(({ measurement: { at, value } }) => ({ at, value, mean: weekMean(taken, dimension, at) })) })).sort((a, b) => b.points.length - a.points.length),
   };
 }

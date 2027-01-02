@@ -194,6 +194,8 @@ Views are stored on the server, so they are the same on every device. The charts
 - each week or month, by sport or together
 - the body from the front and back, coloured by [hard sets](#hard-sets), sets or load lifted. For the last two, main and also trained are kept apart, since the packs do not say how much an exercise trains each
 - the last 7 days compared with what is usual for you, by body part
+
+  In both, tap a body part to see what each exercise gave it
 - one exercise over time, such as estimated one-rep max (bodyweight exercises use your latest weight), pace, total reps or hardest grade
 - pace against average heart rate
 - readings with their 7 day mean
